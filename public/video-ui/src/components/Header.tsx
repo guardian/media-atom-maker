@@ -1,4 +1,4 @@
-import React, { RefObject } from 'react';
+import React from 'react';
 import { Link } from 'react-router';
 import { VideoSearch } from './VideoSearch/VideoSearch';
 import VideoPublishBar from './VideoPublishBar/VideoPublishBar';
@@ -22,17 +22,19 @@ import { updateVideoPage } from '../actions/VideoActions/videoPageUpdate';
 import { createVideoPage } from '../actions/VideoActions/videoPageCreate';
 import { deleteVideo } from '../actions/VideoActions/deleteVideo';
 import { updateVideo } from '../actions/VideoActions/updateVideo';
+import { saveVideo } from '../actions/VideoActions/saveVideo';
 import { Video } from '../services/VideosApi';
 import { Search } from '../slices/search';
 import { ActionCreatorWithPayload } from '@reduxjs/toolkit';
 import { UsageState } from '../slices/usage';
+import { ErrorState } from '../slices/error';
+import { ConfigState } from '../util/config';
 
 type Props = {
   publishVideo: typeof publishVideo;
   video: Video;
   formFieldsWarning: Record<string, boolean>;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  saving: any;
+  saving?: boolean;
   search: Search;
   updateSearchTerm: ActionCreatorWithPayload<string, 'search/updateSearchTerm'>;
   updateVideoPlayerFormatFilter: ActionCreatorWithPayload<
@@ -44,54 +46,34 @@ type Props = {
     'search/updateShouldUseCreatedDateForSort'
   >;
   createVideo: typeof createVideo;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  presenceConfig: any;
+  presenceConfig: ConfigState['presence'];
   reportPresenceClientError: typeof reportPresenceClientError;
   usages: UsageState;
   isTrainingMode: boolean;
-  currentPath: unknown;
+  currentPath: string;
   showPublishedState: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  publishedVideo: any;
+  publishedVideo: Partial<Video>;
   isPublishing: boolean;
   videoEditOpen: boolean;
   updateVideoPage: typeof updateVideoPage;
   updateVideo: typeof updateVideo;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  saveVideo: any;
+  saveVideo: typeof saveVideo;
   query: unknown;
   deleteVideo: typeof deleteVideo;
   createVideoPage: typeof createVideoPage;
-  error: Error;
+  error: ErrorState;
   shouldUseCreatedDateForSort: boolean;
 };
 
-type State = {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  presence: any;
-  dialogRef: RefObject<unknown>;
-};
-
-export default class Header extends React.Component<Props, State> {
-  state: State = {
-    presence: null,
-    // @ts-expect-error TS(2322): Type 'undefined' is not assignable to type 'RefObj... Remove this comment to see the full error message
-    dialogRef: undefined
-  };
-
-  constructor(props: Props) {
-    super(props);
-    this.state.dialogRef = React.createRef();
-  }
+export default class Header extends React.Component<Props> {
+  dialogRef = React.createRef<Modal>();
 
   openCreateModal = () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (this.state.dialogRef.current as any)?.showModal();
+    this.dialogRef.current?.showModal();
   };
 
   closeCreateModal = () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (this.state.dialogRef.current as any)?.close();
+    this.dialogRef.current?.close();
   };
 
   publishVideo = () => {
@@ -116,7 +98,7 @@ export default class Header extends React.Component<Props, State> {
     return (
       <div className="flex-container topbar__global">
         <VideoSearch
-          saving={this.props.saving}
+          saving={this.props.saving ?? false}
           search={this.props.search}
           updateSearchTerm={this.props.updateSearchTerm}
         />
@@ -131,9 +113,8 @@ export default class Header extends React.Component<Props, State> {
         <select
           value={this.props.search.videoPlayerFormatFilter?.toString()}
           onChange={event => {
-            const videoPlayerFormatFilter = event.target.value || null;
+            const videoPlayerFormatFilter = event.target.value;
 
-            // @ts-expect-error TS(2345): Argument of type 'string | null' is not assignable... Remove this comment to see the full error message
             this.props.updateVideoPlayerFormatFilter(videoPlayerFormatFilter);
 
             const url = new URL(window.location.href);
@@ -229,8 +210,7 @@ export default class Header extends React.Component<Props, State> {
         <button className="btn" onClick={this.openCreateModal}>
           <Icon icon="add">Create</Icon>
         </button>
-        {/* @ts-expect-error TS(2322): Type 'RefObject<unknown>' is not assignable to typ... Remove this comment to see the full error message */}
-        <Modal ref={this.state.dialogRef}>
+        <Modal ref={this.dialogRef}>
           <Create
             createVideo={this.props.createVideo}
             inModal={true}
@@ -293,8 +273,7 @@ export default class Header extends React.Component<Props, State> {
       ? 'topbar topbar--training-mode flex-container'
       : 'topbar flex-container';
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if ((this as any).props.currentPath.endsWith('/upload')) {
+    if (this.props.currentPath.endsWith('/upload')) {
       return (
         <header className={className}>
           {this.renderHeaderBack()}
@@ -303,8 +282,7 @@ export default class Header extends React.Component<Props, State> {
       );
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if ((this as any).props.currentPath.endsWith('/create')) {
+    if (this.props.currentPath.endsWith('/create')) {
       return (
         <header className={className}>
           {this.renderHome()}

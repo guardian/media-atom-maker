@@ -7,10 +7,11 @@ import ErrorMessages from '../../constants/ErrorMessages';
 import { Video } from '../../services/VideosApi';
 import { createVideoPage } from '../../actions/VideoActions/videoPageCreate';
 import { UsageState } from '../../slices/usage';
+import { ErrorState } from '../../slices/error';
 
 type Props = {
   video: Video;
-  error: Error;
+  error: ErrorState;
   createVideoPage: typeof createVideoPage;
   usages: UsageState;
   videoEditOpen: boolean;
@@ -46,8 +47,7 @@ export default class ComposerPageCreate extends React.Component<Props, State> {
   };
 
   usageErrorsExist = () => {
-    // @ts-expect-error TS(2367): This comparison appears to be unintentional becaus... Remove this comment to see the full error message
-    return this.props.error === ErrorMessages.usages;
+    return this.props.error.message === ErrorMessages.usages;
   };
 
   getComposerLink = () =>

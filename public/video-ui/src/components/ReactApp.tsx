@@ -29,7 +29,7 @@ import { fetchCropOptions } from '../slices/gridMetadata';
 
 export const ReactApp = (
   props: React.PropsWithChildren<{
-    location: { query: unknown; pathname: unknown };
+    location: { query: unknown; pathname: string };
     params: { id: string };
   }>
 ) => {
@@ -43,7 +43,6 @@ export const ReactApp = (
       error,
       formFieldsWarning,
       search,
-      s3Upload,
       usage,
       videoEditOpen
     }: RootState) => ({
@@ -51,7 +50,6 @@ export const ReactApp = (
       error,
       formFieldsWarning,
       search,
-      s3Upload,
       usage,
       videoEditOpen
     })
@@ -120,7 +118,6 @@ export const ReactApp = (
         isPublishing={isPublishing}
         publishedVideo={publishedVideo || {}}
         showPublishedState={props.params.id}
-        s3Upload={store.s3Upload}
         publishVideo={bindActionCreators(publishVideo, dispatch)}
         updateVideoPage={bindActionCreators(updateVideoPage, dispatch)}
         createVideoPage={bindActionCreators(createVideoPage, dispatch)}
@@ -133,7 +130,6 @@ export const ReactApp = (
         updateVideo={bindActionCreators(updateVideo, dispatch)}
         saveVideo={bindActionCreators(saveVideo, dispatch)}
         query={props.location.query}
-        // @ts-expect-error TS(2741): Property 'name' is missing in type 'Error' but req... Remove this comment to see the full error message
         error={store.error}
       />
       {store.error.message ? (

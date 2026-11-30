@@ -125,7 +125,7 @@ export const clearErrorAndWarning: () => Action<'CLEAR_ERROR_AND_WARNING'> =
     type: 'CLEAR_ERROR_AND_WARNING'
   });
 
-interface ErrorState {
+export interface ErrorState {
   message: false | string;
   key: number;
   warningMessage: false | string;

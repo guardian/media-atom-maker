@@ -1,6 +1,6 @@
 import { Video } from '../services/VideosApi';
 
-export function isVideoPublished(video: Video) {
+export function isVideoPublished(video: Partial<Video>) {
   if (!video) {
     return false;
   }
@@ -8,7 +8,7 @@ export function isVideoPublished(video: Video) {
   return video.contentChangeDetails && video.contentChangeDetails.published;
 }
 
-export function hasVideoExpired(video: Video) {
+export function hasVideoExpired(video: Partial<Video>) {
   if (!video || !video.expiryDate) {
     return false;
   }

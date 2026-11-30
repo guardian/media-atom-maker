@@ -3,7 +3,7 @@ import { isVideoPublished, hasVideoExpired } from '../../util/isVideoPublished';
 import type { Video } from '../../services/VideosApi';
 
 type Props = {
-  video: Video;
+  video: Partial<Video>;
 };
 
 export default class VideoPublishState extends React.Component<Props> {
