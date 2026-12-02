@@ -1,6 +1,6 @@
 # Running
 
-Media Atom Maker requires Node 22.X, so ensure you're running that version. e.g. if using NVM, run `nvm use` first.
+Media Atom Maker requires Node 26.x (see `.tool-versions`), so ensure you're running that version, e.g. by running `mise install`.
 
 ## Credentials
 
