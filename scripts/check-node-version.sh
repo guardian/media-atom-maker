@@ -7,17 +7,16 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 red='\x1B[0;31m'
 plain='\033[0m'
 
-checkNodeMatchesNvm() {
+checkNodeMatchesToolVersions() {
     NODE_MAJOR_VERSION=$(node -v | cut -d "." -f 1)
-    DESIRED_NODE_VERSION=$(cat "${DIR}/../.nvmrc")
+    DESIRED_NODE_VERSION=$(awk '$1 == "nodejs" { print $2 }' "${DIR}/../.tool-versions")
 
-    if [[ "v${DESIRED_NODE_VERSION}" != "${NODE_MAJOR_VERSION}"* ]]; then
-        echo -e "${red}Your node version ${NODE_MAJOR_VERSION} does not match the version the project expects (v${DESIRED_NODE_VERSION})."
+    if [[ "${NODE_MAJOR_VERSION}" != "v${DESIRED_NODE_VERSION%%.*}" ]]; then
+        echo -e "${red}Your node version ${NODE_MAJOR_VERSION} does not match the version the project expects (v${DESIRED_NODE_VERSION}, from .tool-versions)."
         echo -e "Please ensure it matches before starting the project."
-        echo -e "If you are using nvm, for example, run \`nvm use\`."
-        echo -e "https://github.com/creationix/nvm${plain}"
+        echo -e "If you are using mise, for example, run \`mise install\`.${plain}"
         exit 1
     fi
 }
 
-checkNodeMatchesNvm
+checkNodeMatchesToolVersions
