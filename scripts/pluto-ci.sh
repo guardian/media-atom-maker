@@ -4,8 +4,8 @@ set -e
 
 cd pluto-message-ingestion
 
-# The pluto lambda uses a different version of node from main app
-# so we run it separately
+# The pluto lambda has its own dependencies and build,
+# so we run it separately from the main app
 
 yarn install --frozen-lockfile
 
