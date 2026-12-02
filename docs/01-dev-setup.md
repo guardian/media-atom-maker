@@ -8,7 +8,6 @@ Ensure you have the following installed:
 - node (version specified in .tool-versions)
 - npm
 - yarn
-- nvm
 - mise
 - [dev-nginx](https://github.com/guardian/dev-nginx#installation)
 
