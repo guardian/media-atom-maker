@@ -173,4 +173,24 @@ class MediaAtomTest extends AnyFunSuite with Matchers {
 
     mediaAtom.youtubeDescription must be(expected)
   }
+
+  test("atom before creation carries its iconikData into the thrift atom") {
+    val iconikData =
+      IconikData(Some("wg"), Some("commission"), Some("project"), None)
+    val atom = getAtomBeforeCreation("title")
+      .copy(iconikData = Some(iconikData))
+      .asThrift(
+        "id",
+        ContentChangeDetails(None, None, None, 1L, None, None, None)
+      )
+
+    val thriftMedia = atom.data match {
+      case AtomData.Media(media) => media
+      case other                 => fail(s"unexpected atom data $other")
+    }
+
+    thriftMedia.metadata.flatMap(_.iconik).map(IconikData.fromThrift) must be(
+      Some(iconikData)
+    )
+  }
 }

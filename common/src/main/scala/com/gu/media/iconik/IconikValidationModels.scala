@@ -64,6 +64,35 @@ object IconikCollection {
   }
 }
 
+case class IconikAssetResponse(
+    id: String,
+    title: String,
+    inCollections: List[String],
+    metadata: Map[String, List[String]] = Map.empty
+) {
+  // Asset metadata fields are lists of values; blank values are ignored
+  def metadataValue(field: String): Option[String] =
+    metadata.getOrElse(field, Nil).map(_.trim).find(_.nonEmpty)
+}
+
+object IconikAssetResponse {
+  implicit val reads: Reads[IconikAssetResponse] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      title <- (json \ "title").validate[String]
+      inCollections <- (json \ "in_collections")
+        .validateOpt[List[String]]
+        .map(_.getOrElse(Nil))
+      metadata = (json \ "metadata")
+        .asOpt[Map[String, List[JsValue]]]
+        .getOrElse(Map.empty)
+        .view
+        .mapValues(_.flatMap(_.asOpt[String]))
+        .toMap
+    } yield IconikAssetResponse(id, title, inCollections, metadata)
+  }
+}
+
 case class IconikEntityValidationResult(
     entityType: String,
     id: String,

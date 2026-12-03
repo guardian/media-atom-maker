@@ -222,6 +222,8 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       api,
       mock[PlutoController],
       iconik,
+      mock[IconikController],
+      mock[IconikAssetController],
       mock[IconikValidationController],
       uploads,
       mock[Youtube],
