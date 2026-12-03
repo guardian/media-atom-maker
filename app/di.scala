@@ -269,6 +269,13 @@ class MediaAtomMaker(context: Context)
     iconikSyncService,
     controllerComponents
   )
+  private val iconikAssetController = new IconikAssetController(
+    hmacAuthActions,
+    stores,
+    iconikApiClient,
+    iconikCredentials,
+    controllerComponents
+  )
   private val iconikValidationController = new IconikValidationController(
     hmacAuthActions,
     iconikValidationService,
@@ -294,6 +301,7 @@ class MediaAtomMaker(context: Context)
     api,
     plutoController,
     iconikController,
+    iconikAssetController,
     iconikValidationController,
     uploads,
     youTubeController,

@@ -98,7 +98,8 @@ case class MediaAtomBeforeCreation(
     composerCommentsEnabled: Option[Boolean],
     suppressRelatedContent: Option[Boolean],
     videoPlayerFormat: Option[VideoPlayerFormat],
-    platform: Option[Platform]
+    platform: Option[Platform],
+    iconikData: Option[IconikData] = None
 ) extends MediaAtomBase {
 
   def asThrift(id: String, contentChangeDetails: ContentChangeDetails) = {
@@ -127,7 +128,7 @@ case class MediaAtomBeforeCreation(
           privacyStatus = privacyStatus.flatMap(_.asThrift),
           expiryDate = expiryDate,
           pluto = None,
-          iconik = None,
+          iconik = iconikData.map(_.asThrift),
           youtube = Some(ThriftYoutubeData(youtubeTitle, youtubeDescription)),
           selfHost =
             videoPlayerFormat.map(vpf => ThriftSelfHostData(Some(vpf.asThrift)))
