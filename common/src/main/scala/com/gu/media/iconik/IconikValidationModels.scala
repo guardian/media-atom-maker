@@ -79,10 +79,41 @@ object IconikCollection {
   }
 }
 
+case class IconikFile(
+    id: String,
+    name: String,
+    size: Long,
+    directoryPath: Option[String],
+    status: Option[String]
+)
+
+object IconikFile {
+  implicit val reads: Reads[IconikFile] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      name <- (json \ "name").validate[String]
+      size <- (json \ "size").validate[Long]
+      directoryPath <- (json \ "directory_path").validateOpt[String]
+      status <- (json \ "status").validateOpt[String]
+    } yield IconikFile(id, name, size, directoryPath, status)
+  }
+
+  // Iconik keeps copies of a file in the archive tree as well as the
+  // production tree; only the production copy should be used.
+  val productionDirectoryPrefix = "Multimedia Production"
+
+  def selectSourceFile(files: List[IconikFile]): Option[IconikFile] =
+    files.find(file =>
+      file.status.contains("CLOSED") &&
+        file.directoryPath.exists(_.startsWith(productionDirectoryPrefix))
+    )
+}
+
 case class IconikAssetResponse(
     id: String,
     title: String,
-    inCollections: List[String]
+    inCollections: List[String],
+    files: List[IconikFile] = Nil
 )
 
 object IconikAssetResponse {
@@ -93,7 +124,10 @@ object IconikAssetResponse {
       inCollections <- (json \ "in_collections")
         .validateOpt[List[String]]
         .map(_.getOrElse(Nil))
-    } yield IconikAssetResponse(id, title, inCollections)
+      files <- (json \ "files")
+        .validateOpt[List[IconikFile]]
+        .map(_.getOrElse(Nil))
+    } yield IconikAssetResponse(id, title, inCollections, files)
   }
 }
 
