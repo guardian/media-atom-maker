@@ -53,14 +53,47 @@ case class IconikEntity(
     parentId: Option[String]
 )
 
-case class IconikCollection(title: String, parentId: Option[String])
+// `projectName` is the `ProjectName` metadata field, which only Iconik project
+// collections have (commissions and working groups don't)
+case class IconikCollection(
+    title: String,
+    parentId: Option[String],
+    projectName: Option[String] = None,
+    parents: List[String] = Nil
+)
 
 object IconikCollection {
   implicit val reads: Reads[IconikCollection] = Reads { json =>
     for {
       title <- (json \ "title").validate[String]
       parentId <- (json \ "parent_id").validateOpt[String]
-    } yield IconikCollection(title, parentId)
+      parents <- (json \ "parents")
+        .validateOpt[List[String]]
+        .map(_.getOrElse(Nil))
+    } yield IconikCollection(
+      title,
+      parentId,
+      (json \ "metadata" \ "ProjectName" \ 0).asOpt[String],
+      parents
+    )
+  }
+}
+
+case class IconikAssetResponse(
+    id: String,
+    title: String,
+    inCollections: List[String]
+)
+
+object IconikAssetResponse {
+  implicit val reads: Reads[IconikAssetResponse] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      title <- (json \ "title").validate[String]
+      inCollections <- (json \ "in_collections")
+        .validateOpt[List[String]]
+        .map(_.getOrElse(Nil))
+    } yield IconikAssetResponse(id, title, inCollections)
   }
 }
 
