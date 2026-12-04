@@ -68,7 +68,7 @@ import play.api.test.Helpers._
 import play.filters.HttpFiltersComponents
 import router.Routes
 import schedule.GridAPI
-import util.{AWSConfig, ThumbnailGenerator, YouTube}
+import util.{AWSConfig, IconikFileUploader, ThumbnailGenerator, YouTube}
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.KeyPairGenerator
@@ -234,6 +234,7 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       mock[IconikSyncService[DynamoReadError]],
       iconikAssetClient,
       iconikCredentials,
+      mock[IconikFileUploader],
       controllerComponents
     )
 

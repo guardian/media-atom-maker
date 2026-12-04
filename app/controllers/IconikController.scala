@@ -5,6 +5,7 @@ import com.gu.media.logging.Logging
 import com.gu.media.iconik.{
   IconikAssetClient,
   IconikCredentials,
+  IconikFile,
   IconikSyncService,
   IconikUpsertRequest,
   SyncCascadeBlocked,
@@ -27,11 +28,13 @@ import play.api.mvc.{
   AnyContent,
   BaseController,
   ControllerComponents,
-  Cookie
+  Cookie,
+  Result
 }
 import scala.concurrent.{ExecutionContext, Future}
+import scala.util.{Failure, Success, Try}
 import java.util.UUID.randomUUID
-import util.AWSConfig
+import util.{AWSConfig, IconikFileUploader}
 import views.html.helper.CSRF
 
 class IconikController(
@@ -42,6 +45,7 @@ class IconikController(
     val syncService: IconikSyncService[DynamoReadError],
     iconikAssetClient: IconikAssetClient,
     iconikCredentials: IconikCredentials,
+    uploader: IconikFileUploader,
     val controllerComponents: ControllerComponents
 ) extends BaseController
     with UnpackedDataStores
@@ -216,6 +220,59 @@ class IconikController(
           }
       }
     }
+
+  // Copies the Iconik asset's production file into a new upload for an
+  // existing atom. The copy continues in the background after the response.
+  def uploadFile(assetId: String, atomId: String): Action[AnyContent] =
+    APIHMACAuthAction.async { req =>
+      Try(
+        MediaAtom.fromThrift(
+          getPreviewAtom(atomId),
+          MediaAtomPublishSettings(atomId)
+        )
+      ) match {
+        case Failure(error) =>
+          Future.successful(
+            commandExceptionAsResult.applyOrElse[Throwable, Result](
+              error,
+              e => throw e
+            )
+          )
+        case Success(atom) =>
+          iconikAssetClient.getAsset(assetId, iconikCredentials).flatMap {
+            case Left(failure) =>
+              Future.successful(BadGateway(errorJson(failure.message)))
+            case Right(None) =>
+              Future.successful(
+                NotFound(errorJson(s"Iconik asset $assetId was not found"))
+              )
+            case Right(Some(asset)) =>
+              IconikFile.selectSourceFile(asset.files) match {
+                case None =>
+                  Future.successful(
+                    UnprocessableEntity(
+                      errorJson(s"Iconik asset $assetId has no closed file")
+                    )
+                  )
+                case Some(file) =>
+                  uploader.start(atom, assetId, file, req.user.email).map {
+                    case Left(error) => BadGateway(errorJson(error))
+                    case Right(started) =>
+                      Accepted(
+                        Json.obj(
+                          "id" -> started.uploadId,
+                          "version" -> started.version,
+                          "filename" -> started.filename,
+                          "size" -> started.size
+                        )
+                      )
+                  }
+              }
+          }
+      }
+    }
+
+  private def errorJson(message: String) = Json.obj("error" -> message)
 
   def syncCollection(id: String, dryRun: Boolean): Action[AnyContent] =
     APIHMACAuthAction.async {
