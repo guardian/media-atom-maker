@@ -3,8 +3,10 @@ package controllers
 import com.gu.media.iconik.{
   IconikApiClient,
   IconikAssetResponse,
+  IconikAssetVersion,
   IconikCollection,
   IconikCredentials,
+  IconikFile,
   IconikRequestFailure
 }
 import org.mockito.MockitoSugar.{mock, when}
@@ -12,6 +14,8 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import play.api.libs.json.Json
 import play.api.libs.ws.{WSClient, WSRequest, WSResponse}
+
+import java.time.OffsetDateTime
 
 import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.concurrent.duration._
@@ -100,7 +104,13 @@ class IconikApiClientTest extends AnyFlatSpec with Matchers {
           Json.obj(
             "id" -> "asset-1",
             "title" -> "clip.mp4",
-            "in_collections" -> Json.arr("c1", "c2")
+            "in_collections" -> Json.arr("c1", "c2"),
+            "versions" -> Json.arr(
+              Json.obj(
+                "id" -> "version-1",
+                "date_created" -> "2026-02-27T12:18:15.436000+00:00"
+              )
+            )
           )
         )
       )
@@ -110,7 +120,102 @@ class IconikApiClientTest extends AnyFlatSpec with Matchers {
 
     Await.result(client.getAsset("asset-1", credentials), 5.seconds) shouldBe
       Right(
-        Some(IconikAssetResponse("asset-1", "clip.mp4", List("c1", "c2")))
+        Some(
+          IconikAssetResponse(
+            "asset-1",
+            "clip.mp4",
+            List("c1", "c2"),
+            versions = List(
+              IconikAssetVersion(
+                "version-1",
+                OffsetDateTime.parse("2026-02-27T12:18:15.436000+00:00")
+              )
+            )
+          )
+        )
       )
+  }
+
+  it should "get the files of an asset version" in {
+    val wsClient = mock[WSClient]
+    val request = mock[WSRequest]
+    val response = mock[WSResponse]
+    val credentials = IconikCredentials("test-app", "test-token")
+
+    when(
+      wsClient.url(
+        "https://app.iconik.io/API/files/v1/assets/asset-1/versions/version-1/files/"
+      )
+    ).thenReturn(request)
+    when(
+      request.addHttpHeaders(
+        "App-ID" -> credentials.appId,
+        "Auth-Token" -> credentials.token,
+        "Accept" -> "application/json"
+      )
+    ).thenReturn(request)
+    when(request.get()).thenReturn(Future.successful(response))
+    when(response.status).thenReturn(200)
+    when(response.json).thenReturn(
+      Json.obj(
+        "objects" -> Json.arr(
+          Json.obj(
+            "id" -> "file-1",
+            "name" -> "clip.mp4",
+            "size" -> 123,
+            "status" -> "CLOSED",
+            "date_created" -> "2026-03-06T15:19:32.897000+00:00"
+          )
+        )
+      )
+    )
+
+    val client = new IconikApiClient(wsClient)
+
+    Await.result(
+      client.getVersionFiles("asset-1", "version-1", credentials),
+      5.seconds
+    ) shouldBe Right(
+      List(
+        IconikFile(
+          "file-1",
+          "clip.mp4",
+          123,
+          None,
+          Some("CLOSED"),
+          Some(OffsetDateTime.parse("2026-03-06T15:19:32.897000+00:00"))
+        )
+      )
+    )
+  }
+
+  it should "get a file download URL from the files API" in {
+    val wsClient = mock[WSClient]
+    val request = mock[WSRequest]
+    val response = mock[WSResponse]
+    val credentials = IconikCredentials("test-app", "test-token")
+
+    when(
+      wsClient.url(
+        "https://app.iconik.io/API/files/v1/assets/asset-1/files/file-1/download_url/"
+      )
+    ).thenReturn(request)
+    when(
+      request.addHttpHeaders(
+        "App-ID" -> credentials.appId,
+        "Auth-Token" -> credentials.token,
+        "Accept" -> "application/json"
+      )
+    ).thenReturn(request)
+    when(request.get()).thenReturn(Future.successful(response))
+    when(response.status).thenReturn(200)
+    when(response.json).thenReturn(Json.obj("url" -> "https://presigned.s3"))
+
+    val client = new IconikApiClient(wsClient)
+
+    Await.result(
+      client.getFileDownloadUrl("asset-1", "file-1", credentials),
+      5.seconds
+    ) shouldBe Right("https://presigned.s3")
   }
 }

@@ -6,7 +6,9 @@ import com.gu.media.iconik.{
   IconikAsset,
   IconikAssetResolver,
   IconikAssetRequestError,
+  IconikAssetVersion,
   IconikCredentials,
+  IconikFile,
   IconikStoredHierarchy
 }
 import com.gu.media.logging.Logging
@@ -14,12 +16,15 @@ import com.gu.media.model.{
   Category,
   ContentChangeDetails,
   IconikData,
+  MediaAtom,
   MediaAtomBeforeCreation,
+  MediaAtomPublishSettings,
   Platform,
   VideoPlayerFormat
 }
 import com.gu.pandahmac.HMACAuthActions
-import data.DataStores
+import com.gu.pandomainauth.model.{User => PandaUser}
+import data.{DataStores, UnpackedDataStores}
 import model.commands.CommandExceptions.commandExceptionAsResult
 import model.commands.CreateAtomCommand
 import play.api.libs.json.Json
@@ -31,17 +36,21 @@ import play.api.mvc.{
   Result
 }
 
+import util.IconikFileUploader
+
 import scala.concurrent.{ExecutionContext, Future}
 import scala.util.{Failure, Success, Try}
 
 class IconikAssetController(
     authActions: HMACAuthActions,
-    stores: DataStores,
+    override val stores: DataStores,
     iconikApiClient: IconikApiClient,
     iconikCredentials: IconikCredentials,
+    uploader: IconikFileUploader,
     val controllerComponents: ControllerComponents
 ) extends BaseController
-    with Logging {
+    with Logging
+    with UnpackedDataStores {
 
   import authActions.APIHMACAuthAction
 
@@ -81,42 +90,122 @@ class IconikAssetController(
             case _ => UnprocessableEntity(errorJson(error.message))
           })
         case Right(asset) =>
-          asset.projectError.foreach(issue =>
-            log.warn(
-              s"Creating atom from Iconik asset $assetId without full Iconik project data: ${issue.message}"
+          Future.successful(createAtom(asset, req.user))
+      }
+    }
+
+  // Copies the Iconik asset's production file into a new upload for an
+  // existing atom. The copy continues in the background after the response.
+  def uploadFile(assetId: String, atomId: String): Action[AnyContent] =
+    APIHMACAuthAction.async { req =>
+      Try(
+        MediaAtom.fromThrift(
+          getPreviewAtom(atomId),
+          MediaAtomPublishSettings(atomId)
+        )
+      ) match {
+        case Failure(error) =>
+          Future.successful(
+            commandExceptionAsResult.applyOrElse[Throwable, Result](
+              error,
+              e => throw e
             )
           )
-          Future.successful {
-            Try(
-              CreateAtomCommand(
-                atomData(asset),
-                stores,
-                req.user
-              ).process()
-            ) match {
-              case Success(atom) =>
-                log.info(
-                  s"Created atom ${atom.id} from Iconik asset $assetId in project ${asset.projectId}"
-                )
-                Ok(
-                  Json.obj(
-                    "id" -> atom.id,
-                    "iconikData" -> Json.obj(
-                      "assetId" -> asset.assetId,
-                      "projectId" -> asset.projectId
-                    ),
-                    "warning" -> asset.projectError.map(_.message)
+        case Success(atom) =>
+          iconikApiClient.getAsset(assetId, iconikCredentials).flatMap {
+            case Left(failure) =>
+              Future.successful(BadGateway(errorJson(failure.message)))
+            case Right(None) =>
+              Future.successful(
+                NotFound(errorJson(s"Iconik asset $assetId was not found"))
+              )
+            case Right(Some(asset)) =>
+              IconikAssetVersion.latest(asset.versions) match {
+                case None =>
+                  Future.successful(
+                    UnprocessableEntity(
+                      errorJson(s"Iconik asset $assetId has no versions")
+                    )
                   )
-                )
-              case Failure(error) =>
-                commandExceptionAsResult.applyOrElse[Throwable, Result](
-                  error,
-                  e => throw e
-                )
-            }
+                case Some(version) =>
+                  iconikApiClient
+                    .getVersionFiles(assetId, version.id, iconikCredentials)
+                    .flatMap {
+                      case Left(failure) =>
+                        Future.successful(
+                          BadGateway(errorJson(failure.message))
+                        )
+                      case Right(files) =>
+                        IconikFile.selectSourceFile(files) match {
+                          case None =>
+                            Future.successful(
+                              UnprocessableEntity(
+                                errorJson(
+                                  s"Iconik asset $assetId version ${version.id} has no closed file"
+                                )
+                              )
+                            )
+                          case Some(file) =>
+                            startUpload(atom, assetId, file, req.user.email)
+                        }
+                    }
+              }
           }
       }
     }
+
+  private def startUpload(
+      atom: MediaAtom,
+      assetId: String,
+      file: IconikFile,
+      userEmail: String
+  ): Future[Result] =
+    uploader.start(atom, assetId, file, userEmail).map {
+      case Left(error) => BadGateway(errorJson(error))
+      case Right(started) =>
+        Accepted(
+          Json.obj(
+            "id" -> started.uploadId,
+            "version" -> started.version,
+            "filename" -> started.filename,
+            "size" -> started.size
+          )
+        )
+    }
+
+  private def createAtom(
+      asset: IconikAsset,
+      user: PandaUser
+  ): Result = {
+    asset.projectError.foreach(error =>
+      log.warn(
+        s"Creating atom from Iconik asset ${asset.assetId} without full Iconik project data: ${error.message}"
+      )
+    )
+    Try(
+      CreateAtomCommand(atomData(asset), stores, user).process()
+    ) match {
+      case Success(atom) =>
+        log.info(
+          s"Created atom ${atom.id} from Iconik asset ${asset.assetId} in project ${asset.projectId}"
+        )
+        Ok(
+          Json.obj(
+            "id" -> atom.id,
+            "iconikData" -> Json.obj(
+              "assetId" -> asset.assetId,
+              "projectId" -> asset.projectId
+            ),
+            "warning" -> asset.projectError.map(_.message)
+          )
+        )
+      case Failure(error) =>
+        commandExceptionAsResult.applyOrElse[Throwable, Result](
+          error,
+          e => throw e
+        )
+    }
+  }
 
   private def errorJson(message: String) = Json.obj("error" -> message)
 
