@@ -2,6 +2,7 @@ package com.gu.media.iconik
 
 import play.api.libs.json._
 
+import java.time.OffsetDateTime
 import scala.util.{Failure, Success, Try}
 
 case class IconikCredentials(appId: String, token: String)
@@ -64,11 +65,57 @@ object IconikCollection {
   }
 }
 
+case class IconikFile(
+    id: String,
+    name: String,
+    size: Long,
+    directoryPath: Option[String],
+    status: Option[String],
+    dateCreated: Option[OffsetDateTime] = None
+)
+
+object IconikFile {
+  implicit val reads: Reads[IconikFile] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      name <- (json \ "name").validate[String]
+      size <- (json \ "size").validate[Long]
+      directoryPath <- (json \ "directory_path").validateOpt[String]
+      status <- (json \ "status").validateOpt[String]
+      dateCreated = (json \ "date_created")
+        .asOpt[String]
+        .flatMap(value => Try(OffsetDateTime.parse(value)).toOption)
+    } yield IconikFile(id, name, size, directoryPath, status, dateCreated)
+  }
+
+  // The latest closed file of a version
+  def selectSourceFile(files: List[IconikFile]): Option[IconikFile] =
+    files
+      .filter(_.status.contains("CLOSED"))
+      .maxByOption(_.dateCreated.fold(Long.MinValue)(_.toInstant.toEpochMilli))
+}
+
+case class IconikAssetVersion(id: String, dateCreated: OffsetDateTime)
+
+object IconikAssetVersion {
+  implicit val reads: Reads[IconikAssetVersion] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      dateCreated <- (json \ "date_created").validate[OffsetDateTime]
+    } yield IconikAssetVersion(id, dateCreated)
+  }
+
+  // Spike: the latest version is assumed to be the one to copy
+  def latest(versions: List[IconikAssetVersion]): Option[IconikAssetVersion] =
+    versions.maxByOption(_.dateCreated.toInstant.toEpochMilli)
+}
+
 case class IconikAssetResponse(
     id: String,
     title: String,
     inCollections: List[String],
-    metadata: Map[String, List[String]] = Map.empty
+    metadata: Map[String, List[String]] = Map.empty,
+    versions: List[IconikAssetVersion] = Nil
 ) {
   // Asset metadata fields are lists of values; blank values are ignored
   def metadataValue(field: String): Option[String] =
@@ -89,7 +136,11 @@ object IconikAssetResponse {
         .view
         .mapValues(_.flatMap(_.asOpt[String]))
         .toMap
-    } yield IconikAssetResponse(id, title, inCollections, metadata)
+      versions = (json \ "versions")
+        .asOpt[List[JsValue]]
+        .getOrElse(Nil)
+        .flatMap(_.asOpt[IconikAssetVersion])
+    } yield IconikAssetResponse(id, title, inCollections, metadata, versions)
   }
 }
 
