@@ -1,4 +1,8 @@
-import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
+import type {
+  SQSBatchItemFailure,
+  SQSBatchResponse,
+  SQSEvent
+} from 'aws-lambda';
 import { getSecretNames } from './config';
 import { processRecord } from './process-record';
 import { readSecretValue } from './secrets-manager';
