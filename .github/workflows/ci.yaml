@@ -30,6 +30,14 @@ jobs:
       - name: Build Pluto lambda
         run: |
           ./scripts/pluto-ci.sh
+      - name: Check and synthesize Iconik infrastructure
+        working-directory: cdk
+        run: |
+          yarn install --frozen-lockfile
+          yarn typecheck
+          yarn lint
+          yarn test
+          yarn synth
       - name: Build Media Atom Maker
         env:
           # Enables source map upload in vite.config.ts. Without this the bundle
