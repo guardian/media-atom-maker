@@ -30,6 +30,14 @@ jobs:
       - name: Build Pluto lambda
         run: |
           ./scripts/pluto-ci.sh
+      - name: Check Iconik webhook Lambda
+        working-directory: iconik-webhook-ingestion
+        run: |
+          yarn install --frozen-lockfile
+          yarn test:ci
+          yarn lint:ci
+          yarn typecheck
+          yarn build
       - name: Check and synthesize Iconik infrastructure
         working-directory: cdk
         run: |
