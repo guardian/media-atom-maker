@@ -1,7 +1,7 @@
 import type { SQSEvent, SQSRecord } from 'aws-lambda';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { handler } from './index';
 import { readSecretValue } from './secrets-manager';
+import { handler } from './index';
 
 vi.mock('./secrets-manager');
 
@@ -38,7 +38,9 @@ describe('handler', () => {
     fetchMock.mockReset();
     readSecretMock.mockReset();
     readSecretMock.mockImplementation(name =>
-      Promise.resolve(name.endsWith('/hostname') ? 'mam.example' : 'test-secret')
+      Promise.resolve(
+        name.endsWith('/hostname') ? 'mam.example' : 'test-secret'
+      )
     );
   });
 
@@ -82,7 +84,9 @@ describe('handler', () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
 
     await expect(
-      handler({ Records: [record('invalid', 'not json'), record('valid', 'null')] })
+      handler({
+        Records: [record('invalid', 'not json'), record('valid', 'null')]
+      })
     ).resolves.toEqual({ batchItemFailures: [] });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(

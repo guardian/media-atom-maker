@@ -6,16 +6,17 @@ HMAC secret from Secrets Manager at
 `media-service/<STAGE>/media-atom-maker/hostname` and
 `media-service/<STAGE>/media-atom-maker/hmac-secret`.
 
-**The MAM webhook endpoint has not been implemented yet.** Until it is
-deployed, valid messages will receive a 404, be retried, and eventually move
-to the dead-letter queue.
+The MAM webhook endpoint currently logs the received JSON and returns 200; it
+does not process the event. Deploy MAM with this endpoint before sending
+webhooks, otherwise requests will be retried and eventually move to the
+dead-letter queue.
 
 Successful requests are acknowledged. Invalid JSON is logged and discarded.
 Other HTTP errors and network failures are reported as individual batch
 failures, retried by SQS, and eventually sent to the dead-letter queue.
 If secrets cannot be read, the whole batch is retried. SQS delivery is
 at least once, so MAM must tolerate duplicate webhooks. Logs include message
-IDs but not webhook payloads.
+IDs but not webhook payloads. MAM logs the payload.
 
 To check and build it:
 
