@@ -9,6 +9,7 @@ import com.gu.media.iconik.{
   IconikAssetVersion,
   IconikCredentials,
   IconikFile,
+  IconikPublication,
   IconikStoredHierarchy
 }
 import com.gu.media.logging.Logging
@@ -206,6 +207,43 @@ class IconikAssetController(
         )
     }
   }
+
+  def getPublications(assetId: String): Action[AnyContent] =
+    APIHMACAuthAction.async {
+      // The publications don't say which version was published, so the asset's
+      // versions are used to infer it. They're optional: without them the
+      // publications are still returned.
+      val assetRequest = iconikApiClient.getAsset(assetId, iconikCredentials)
+      val publicationsRequest =
+        iconikApiClient.getPublications(assetId, iconikCredentials)
+
+      for {
+        assetResult <- assetRequest
+        publicationsResult <- publicationsRequest
+      } yield publicationsResult match {
+        case Right(publications) =>
+          val versions = assetResult match {
+            case Right(Some(asset)) => asset.versions
+            case _ =>
+              log.warn(
+                s"Couldn't read the versions of Iconik asset $assetId, so the published versions can't be inferred"
+              )
+              Nil
+          }
+          Ok(
+            Json.toJson(
+              publications.map(
+                IconikPublication.withPossibleVersion(_, versions)
+              )
+            )
+          )
+        case Left(failure) =>
+          failure.cause.fold(log.error(failure.message))(
+            log.error(failure.message, _)
+          )
+          BadGateway(errorJson(failure.message))
+      }
+    }
 
   private def errorJson(message: String) = Json.obj("error" -> message)
 
