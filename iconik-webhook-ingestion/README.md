@@ -1,13 +1,25 @@
 # Iconik webhook ingestion
 
-The Lambda reads messages from SQS and sends their original JSON bodies to
-`POST /api/iconik/webhook` in MAM, signed with HMAC. It reads the hostname and
+The Lambda reads messages from SQS and sends their original JSON bodies to MAM,
+signed with HMAC. API Gateway tags each message with a `webhookType` SQS message
+attribute, which the Lambda uses to pick the MAM endpoint:
+
+| API Gateway path     | `webhookType`  | MAM endpoint                                      |
+| -------------------- | -------------- | ------------------------------------------------- |
+| `POST /webhook`      | `test`         | `POST /api/iconik/webhook`                        |
+| `POST /asset/create` | `asset/create` | `POST /api/iconik/assets/<data.asset_id>/atom`    |
+
+Messages without the attribute are treated as `test`. Messages with an unknown
+`webhookType`, or an `asset/create` payload without a valid `data.asset_id`, are
+logged and discarded.
+
+It reads the hostname and
 HMAC secret from Secrets Manager at
 `media-service/<STAGE>/media-atom-maker/hostname` and
 `media-service/<STAGE>/media-atom-maker/hmac-secret`.
 
-The MAM webhook endpoint currently logs the received JSON and returns 200; it
-does not process the event. Deploy MAM with this endpoint before sending
+The MAM endpoints currently log the received JSON and return 200; they
+do not process the event. Deploy MAM with these endpoints before sending
 webhooks, otherwise requests will be retried and eventually move to the
 dead-letter queue.
 
@@ -37,6 +49,6 @@ publishes it to Riff-Raff with the CDK templates.
 
 The Riff-Raff deployment uploads the zip, deploys the CODE or PROD
 CloudFormation stack, then updates the Lambda code. After deployment, configure
-Iconik using the stack's `WebhookUrl` output and retrieve the API key value
+Iconik using the stack's `WebhookUrl` and `AssetCreateWebhookUrl` outputs and retrieve the API key value
 using the `ApiKeyId` output. The dead-letter queue alarm's SNS topic needs a
 subscription before it can notify anyone.

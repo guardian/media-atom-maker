@@ -5,7 +5,11 @@ import { handler } from './index';
 
 vi.mock('./secrets-manager');
 
-function record(messageId: string, body = '{"example":"webhook"}'): SQSRecord {
+function record(
+  messageId: string,
+  body = '{"example":"webhook"}',
+  webhookType?: string
+): SQSRecord {
   return {
     messageId,
     receiptHandle: 'receipt',
@@ -16,7 +20,9 @@ function record(messageId: string, body = '{"example":"webhook"}'): SQSRecord {
       SenderId: 'sender',
       ApproximateFirstReceiveTimestamp: '0'
     },
-    messageAttributes: {},
+    messageAttributes: webhookType
+      ? { webhookType: { dataType: 'String', stringValue: webhookType } }
+      : {},
     md5OfBody: 'checksum',
     eventSource: 'aws:sqs',
     eventSourceARN: 'arn:aws:sqs:eu-west-1:123456789012:queue',
@@ -76,6 +82,63 @@ describe('handler', () => {
             'HMAC Gyvj/4PRmI0NjAi+7n8hEO/qVO/+/cUd0z+TKYJ+XvE=',
           'X-Gu-Tools-Service-Name': 'iconik-webhook-ingestion'
         }
+      })
+    );
+  });
+
+  it('routes test webhooks to the test endpoint', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+
+    await expect(
+      handler({ Records: [record('first', '{}', 'test')] })
+    ).resolves.toEqual({ batchItemFailures: [] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://mam.example/api/iconik/webhook',
+      expect.objectContaining({ body: '{}' })
+    );
+  });
+
+  it('routes asset create webhooks using data.asset_id', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    const body = JSON.stringify({
+      event_type: 'assets',
+      object_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
+      realm: 'files',
+      operation: 'create',
+      data: {
+        asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
+        id: '32e37242-f31c-11f1-b869-622fed8c3303'
+      }
+    });
+
+    await expect(
+      handler({ Records: [record('asset', body, 'asset/create')] })
+    ).resolves.toEqual({ batchItemFailures: [] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/atom',
+      expect.objectContaining({ method: 'POST', body })
+    );
+  });
+
+  it.each([
+    ['missing data', '{}', 'asset/create', 'missing or invalid data.asset_id'],
+    [
+      'unsafe asset_id',
+      '{"data":{"asset_id":"../../webhook"}}',
+      'asset/create',
+      'missing or invalid data.asset_id'
+    ],
+    ['unknown type', '{}', 'asset/delete', 'unknown webhookType']
+  ])('discards messages with %s', async (_, body, webhookType, reason) => {
+    await expect(
+      handler({ Records: [record('bad', body, webhookType)] })
+    ).resolves.toEqual({ batchItemFailures: [] });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(
+      JSON.stringify({
+        message: `Discarding webhook: ${reason}`,
+        sqsMessageId: 'bad',
+        webhookType
       })
     );
   });
