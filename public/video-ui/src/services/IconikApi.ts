@@ -53,3 +53,18 @@ export function getIconikItemById(id: string, itemType: IconikItemType) {
     url: `/api/iconik/${itemType}/${id}`
   });
 }
+
+export type IconikPublication = {
+  id: string;
+  destinationType?: string;
+  destinationName?: string;
+  publishedAt?: string;
+  status?: string;
+  possibleVersionId?: string;
+};
+
+export function getIconikPublications(assetId: string) {
+  return apiRequest<IconikPublication[]>({
+    url: `/api/iconik/assets/${encodeURIComponent(assetId)}/publications`
+  });
+}
