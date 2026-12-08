@@ -88,6 +88,35 @@ object IconikFile {
     files.find(_.status.contains("CLOSED"))
 }
 
+// A post of an asset to an off-platform destination, e.g. TikTok
+case class IconikPublication(
+    id: String,
+    destinationType: Option[String],
+    destinationName: Option[String],
+    publishedAt: Option[String],
+    status: Option[String]
+)
+
+object IconikPublication {
+  implicit val reads: Reads[IconikPublication] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      destinationType <- (json \ "destination_type").validateOpt[String]
+      destinationName <- (json \ "destination_name").validateOpt[String]
+      publishedAt <- (json \ "date_published_at").validateOpt[String]
+      status <- (json \ "publication_status").validateOpt[String]
+    } yield IconikPublication(
+      id,
+      destinationType,
+      destinationName,
+      publishedAt,
+      status
+    )
+  }
+
+  implicit val writes: OWrites[IconikPublication] = Json.writes
+}
+
 case class IconikAsset(id: String, title: String, files: List[IconikFile] = Nil)
 
 object IconikAsset {

@@ -8,6 +8,7 @@ import com.gu.media.iconik.{
   IconikAssetClient,
   IconikCredentials,
   IconikFile,
+  IconikPublicationClient,
   IconikSyncService,
   IconikUpsertRequest,
   SyncCascadeBlocked,
@@ -47,6 +48,7 @@ class IconikController(
     override val stores: DataStores,
     val syncService: IconikSyncService[DynamoReadError],
     iconikAssetClient: IconikAssetClient,
+    iconikPublicationClient: IconikPublicationClient,
     iconikCredentials: IconikCredentials,
     uploader: IconikFileUploader,
     val controllerComponents: ControllerComponents
@@ -340,6 +342,21 @@ class IconikController(
             commandExceptionAsResult.andThen(Left(_))
           }
         created.fold(Future.successful, f(mapping, _))
+    }
+
+  // Off-platform posts of the asset, e.g. to TikTok
+  def getPublications(assetId: String): Action[AnyContent] =
+    APIHMACAuthAction.async {
+      iconikPublicationClient
+        .getPublications(assetId, iconikCredentials)
+        .map {
+          case Right(publications) => Ok(Json.toJson(publications))
+          case Left(failure) =>
+            failure.cause.fold(log.error(failure.message))(
+              log.error(failure.message, _)
+            )
+            BadGateway(errorJson(failure.message))
+        }
     }
 
   private def errorJson(message: String) = Json.obj("error" -> message)

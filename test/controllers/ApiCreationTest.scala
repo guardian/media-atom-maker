@@ -17,6 +17,7 @@ import com.gu.media.iconik.{
   IconikAssetAtom,
   IconikAssetAtomStore,
   IconikAssetClient,
+  IconikPublicationClient,
   IconikCredentials,
   IconikFile,
   IconikRequestFailure,
@@ -248,6 +249,7 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       stores,
       mock[IconikSyncService[DynamoReadError]],
       iconikAssetClient,
+      mock[IconikPublicationClient],
       iconikCredentials,
       iconikFileUploader,
       controllerComponents
