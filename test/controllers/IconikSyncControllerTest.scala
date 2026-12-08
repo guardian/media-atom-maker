@@ -7,6 +7,8 @@ import com.gu.media.iconik.{
   AtomIconikRef,
   DynamoFailure,
   DynamoIconikAtomStore,
+  IconikAssetClient,
+  IconikCredentials,
   IconikRequestFailure,
   IconikSyncChange,
   IconikSyncResult,
@@ -115,6 +117,8 @@ class IconikSyncControllerTest extends AnyFlatSpec with Matchers {
       authActions,
       stores,
       service,
+      mock[IconikAssetClient],
+      IconikCredentials("test-app-id", "test-token"),
       controllerComponents
     )
 

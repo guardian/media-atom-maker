@@ -8,7 +8,11 @@ import com.gu.atom.play.ReindexController
 import com.gu.atom.publish.AtomPublisher
 import com.gu.contentatom.thrift.{Atom, ContentAtomEvent, EventType}
 import com.gu.media.{Capi, MediaAtomMakerPermissionsProvider, Permissions}
-import com.gu.media.iconik.IconikSyncService
+import com.gu.media.iconik.{
+  IconikAssetClient,
+  IconikCredentials,
+  IconikSyncService
+}
 import com.gu.media.model.{
   MediaAtom,
   MediaAtomPublishSettings,
@@ -214,6 +218,8 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       auth,
       stores,
       mock[IconikSyncService[DynamoReadError]],
+      mock[IconikAssetClient],
+      IconikCredentials("test-app-id", "test-token"),
       controllerComponents
     )
 
