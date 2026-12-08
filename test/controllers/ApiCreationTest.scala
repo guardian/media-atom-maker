@@ -3,12 +3,19 @@ package controllers
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
-import com.gu.atom.data.{PreviewDynamoDataStoreV2, PublishedDynamoDataStoreV2}
+import com.gu.atom.data.{
+  IDNotFound,
+  PreviewDynamoDataStoreV2,
+  PublishedDynamoDataStoreV2
+}
 import com.gu.atom.play.ReindexController
 import com.gu.atom.publish.AtomPublisher
 import com.gu.contentatom.thrift.{Atom, ContentAtomEvent, EventType}
 import com.gu.media.{Capi, MediaAtomMakerPermissionsProvider, Permissions}
 import com.gu.media.iconik.{
+  IconikAsset,
+  IconikAssetAtom,
+  IconikAssetAtomStore,
   IconikAssetClient,
   IconikCredentials,
   IconikSyncService
@@ -31,7 +38,7 @@ import com.gu.pandomainauth.service.{CryptoConf, KeyPair}
 import com.typesafe.config.ConfigFactory
 import data.DataStores
 import org.mockito.ArgumentCaptor
-import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.{any, eq => eqTo}
 import org.mockito.MockitoSugar.{mock, verify, verifyZeroInteractions, when}
 import org.scanamo.DynamoReadError
 import org.scalatest.flatspec.AnyFlatSpec
@@ -69,6 +76,7 @@ import java.util.{Base64, Locale, UUID}
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import scala.jdk.CollectionConverters._
+import scala.concurrent.Future
 import scala.util.Success
 
 class ApiCreationTest extends AnyFlatSpec with Matchers {
@@ -160,7 +168,11 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     val ws = mock[WSClient]
     val uploads = mock[UploadController]
     val settings = mock[PanDomainAuthSettingsRefresher]
+    val iconikAssetClient = mock[IconikAssetClient]
+    val iconikAssetAtomStore = mock[IconikAssetAtomStore]
+    val iconikCredentials = IconikCredentials("test-app-id", "test-token")
 
+    when(stores.iconikAssetAtomStore).thenReturn(iconikAssetAtomStore)
     when(stores.preview).thenReturn(preview)
     when(stores.published).thenReturn(published)
     when(stores.previewPublisher).thenReturn(previewPublisher)
@@ -218,8 +230,8 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       auth,
       stores,
       mock[IconikSyncService[DynamoReadError]],
-      mock[IconikAssetClient],
-      IconikCredentials("test-app-id", "test-token"),
+      iconikAssetClient,
+      iconikCredentials,
       controllerComponents
     )
 
@@ -592,32 +604,42 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       status(route(app.application, webhook).get) shouldBe OK
   }
 
-  "POST /api/iconik/assets/:id/atom" should "accept and log JSON with a valid HMAC" in withApp {
+  "POST /api/iconik/assets/:id/atom" should "create a mapped atom with a valid HMAC" in withApp {
     app =>
-      val logger = app.iconik.log.asInstanceOf[Logger]
-      val appender = new ListAppender[ILoggingEvent]()
-      appender.start()
-      logger.addAppender(appender)
-      try {
-        val path = "/api/iconik/assets/asset-123/atom"
-        val event = Json.obj(
-          "event_type" -> "assets",
-          "operation" -> "create",
-          "data" -> Json.obj("asset_id" -> "asset-123")
+      val asset = IconikAsset("asset-123", "Iconik video")
+      val mapping = IconikAssetAtom(
+        asset.id,
+        UUID.randomUUID().toString,
+        hmacInstant.toString
+      )
+      when(app.iconikAssetClient.getAsset(asset.id, app.iconikCredentials))
+        .thenReturn(Future.successful(Right(Some(asset))))
+      when(app.iconikAssetAtomStore.getOrClaim(eqTo(asset.id), any[String]))
+        .thenReturn(Right(mapping))
+      when(app.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
+      val path = "/api/iconik/assets/asset-123/atom"
+      val webhook = FakeRequest(POST, path)
+        .withBody[JsValue](
+          Json.obj("data" -> Json.obj("asset_id" -> asset.id))
         )
-        val webhook = FakeRequest(POST, path)
-          .withBody[JsValue](event)
-          .withHeaders(hmacHeaders(path = path): _*)
+        .withHeaders(hmacHeaders(path = path): _*)
 
-        status(route(app.application, webhook).get) shouldBe OK
-        appender.list.asScala.map(_.getFormattedMessage) should contain(
-          s"Received Iconik asset create webhook for asset asset-123: ${Json.stringify(event)}"
-        )
-        verifyZeroInteractions(app.preview, app.previewPublisher)
-      } finally {
-        logger.detachAppender(appender)
-        appender.stop()
-      }
+      val result = route(app.application, webhook).get
+      status(result) shouldBe OK
+      contentAsJson(result) shouldBe Json.obj(
+        "assetId" -> asset.id,
+        "atomId" -> mapping.atomId
+      )
+      val saved = ArgumentCaptor.forClass(classOf[Atom])
+      val event = ArgumentCaptor.forClass(classOf[ContentAtomEvent])
+      verify(app.preview).createAtom(saved.capture())
+      verify(app.previewPublisher).publishAtomEvent(event.capture())
+      saved.getValue.id shouldBe mapping.atomId
+      MediaAtom
+        .fromThrift(saved.getValue, MediaAtomPublishSettings(mapping.atomId))
+        .title shouldBe asset.title
+      event.getValue.atom shouldBe saved.getValue
+      app.assertNoExternalEffects()
   }
 
   it should "reject missing credentials" in withApp { app =>
@@ -626,13 +648,22 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     status(route(app.application, webhook).get) shouldBe UNAUTHORIZED
   }
 
-  it should "reject a non-JSON body after valid authentication" in withApp {
+  it should "look up the asset from the path without requiring a JSON body" in withApp {
     app =>
+      when(app.iconikAssetClient.getAsset("asset-123", app.iconikCredentials))
+        .thenReturn(Future.successful(Right(None)))
       val path = "/api/iconik/assets/asset-123/atom"
       val webhook = FakeRequest(POST, path)
         .withTextBody("not json")
         .withHeaders(hmacHeaders(path = path): _*)
 
-      status(route(app.application, webhook).get) shouldBe BAD_REQUEST
+      status(route(app.application, webhook).get) shouldBe NOT_FOUND
+      verify(app.iconikAssetClient)
+        .getAsset("asset-123", app.iconikCredentials)
+      verifyZeroInteractions(
+        app.iconikAssetAtomStore,
+        app.preview,
+        app.previewPublisher
+      )
   }
 }
