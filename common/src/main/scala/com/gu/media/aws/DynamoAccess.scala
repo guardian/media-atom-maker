@@ -48,6 +48,8 @@ trait DynamoAccess { this: Settings with AwsAccess =>
         "iconik-projects",
         stage = if (stage == "DEV") "CODE" else stage
       )}-v2"
+  lazy val iconikAssetAtomTableName: String =
+    getTableName("iconik-asset-atoms", stage = stage)
   lazy val mediaAtomPublishSettingsTableName: String =
     s"${getTableName("media-atom-publish-settings", stage = stage)}"
 
