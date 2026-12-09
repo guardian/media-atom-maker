@@ -5,7 +5,7 @@ Ensure you have the following installed:
 - awscli
 - Java (version specified in .tool-versions)
 - nginx
-- node (version specified in .nvmrc and .tool-versions)
+- node (version specified in .tool-versions)
 - npm
 - yarn
 - nvm
