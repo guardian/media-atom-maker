@@ -4,20 +4,21 @@ The Lambda reads messages from SQS and sends their original JSON bodies to MAM,
 signed with HMAC. API Gateway tags each message with a `webhookType` SQS message
 attribute, which the Lambda uses to pick the MAM endpoint:
 
-| API Gateway path      | `webhookType`   | MAM endpoint                                   |
-| --------------------- | --------------- | ---------------------------------------------- |
-| `POST /webhook`       | `test`          | `POST /api/iconik/webhook`                     |
-| `POST /asset/create`  | `asset/create`  | `POST /api/iconik/assets/<data.asset_id>/atom` |
-| `POST /asset/publish` | `asset/publish` | None: logged by the Lambda, not forwarded      |
-| `POST /file/update`   | `file/update`   | `POST /api/iconik/webhook`                     |
+| API Gateway path      | `webhookType`   | MAM endpoint                                     |
+| --------------------- | --------------- | ------------------------------------------------ |
+| `POST /webhook`       | `test`          | `POST /api/iconik/webhook`                       |
+| `POST /asset/create`  | `asset/create`  | `POST /api/iconik/assets/<data.asset_id>/atom`   |
+| `POST /asset/publish` | `asset/publish` | None: logged by the Lambda, not forwarded        |
+| `POST /file/update`   | `file/update`   | `POST /api/iconik/assets/<data.asset_id>/upload` |
 
 Messages without the attribute are treated as `test`. Messages with an unknown
-`webhookType`, or an `asset/create` payload without a valid `data.asset_id`,
-are logged and discarded.
+`webhookType`, payloads without a valid `data.asset_id`, and `file/update`
+payloads whose `data.status` is not `CLOSED` (the file is still uploading to
+Iconik) are logged and discarded.
 
 `file/update` is for an Iconik webhook on the `files` realm (create and update
-operations). For now it goes to the logging endpoint so we can check the
-payloads before MAM uses them to upload files.
+operations). MAM copies the asset's original file into a new self-hosted
+upload on the asset's atom, and ignores files it has already uploaded.
 
 It reads the hostname and
 HMAC secret from Secrets Manager at
