@@ -64,6 +64,44 @@ object IconikCollection {
   }
 }
 
+case class IconikFile(
+    id: String,
+    name: String,
+    size: Long,
+    directoryPath: Option[String],
+    status: Option[String]
+)
+
+object IconikFile {
+  implicit val reads: Reads[IconikFile] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      name <- (json \ "name").validate[String]
+      size <- (json \ "size").validate[Long]
+      directoryPath <- (json \ "directory_path").validateOpt[String]
+      status <- (json \ "status").validateOpt[String]
+    } yield IconikFile(id, name, size, directoryPath, status)
+  }
+
+  // TODO: Yet to determine which file is the active one to upload
+  def selectSourceFile(files: List[IconikFile]): Option[IconikFile] =
+    files.find(_.status.contains("CLOSED"))
+}
+
+case class IconikAsset(id: String, title: String, files: List[IconikFile] = Nil)
+
+object IconikAsset {
+  implicit val reads: Reads[IconikAsset] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      title <- (json \ "title").validate[String]
+      files <- (json \ "files")
+        .validateOpt[List[IconikFile]]
+        .map(_.getOrElse(Nil))
+    } yield IconikAsset(id, title, files)
+  }
+}
+
 case class IconikEntityValidationResult(
     entityType: String,
     id: String,
