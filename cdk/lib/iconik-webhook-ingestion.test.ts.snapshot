@@ -960,8 +960,8 @@ exports[`The IconikWebhookIngestion stack > matches the snapshot 1`] = `
           }
         ]
       },
-      "UpdateReplacePolicy": "Retain",
-      "DeletionPolicy": "Retain"
+      "UpdateReplacePolicy": "Delete",
+      "DeletionPolicy": "Delete"
     },
     "AlertTopic2720D535": {
       "Type": "AWS::SNS::Topic",
