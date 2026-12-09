@@ -120,27 +120,43 @@ describe('handler', () => {
     );
   });
 
-  it('logs asset publish webhooks without forwarding them', async () => {
-    const payload = {
+  it('routes CLOSED file update webhooks to the upload endpoint', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    const body = JSON.stringify({
+      event_type: 'files',
+      object_id: '32e37242-f31c-11f1-b869-622fed8c3303',
+      operation: 'update',
+      data: {
+        asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
+        id: '32e37242-f31c-11f1-b869-622fed8c3303',
+        status: 'CLOSED'
+      }
+    });
+
+    await expect(
+      handler({ Records: [record('file', body, 'file/update')] })
+    ).resolves.toEqual({ batchItemFailures: [] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/upload',
+      expect.objectContaining({ method: 'POST', body })
+    );
+  });
+
+  it('routes asset publish webhooks to the publications endpoint', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    const body = JSON.stringify({
       event_type: 'assets',
       object_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
       operation: 'publish',
       data: { asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4' }
-    };
+    });
 
     await expect(
-      handler({
-        Records: [record('publish', JSON.stringify(payload), 'asset/publish')]
-      })
+      handler({ Records: [record('publish', body, 'asset/publish')] })
     ).resolves.toEqual({ batchItemFailures: [] });
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(console.log).toHaveBeenCalledWith(
-      JSON.stringify({
-        message: 'Received Iconik asset publish webhook',
-        sqsMessageId: 'publish',
-        webhookType: 'asset/publish',
-        payload
-      })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/publications',
+      expect.objectContaining({ method: 'POST', body })
     );
   });
 
@@ -151,6 +167,24 @@ describe('handler', () => {
       '{"data":{"asset_id":"../../webhook"}}',
       'asset/create',
       'missing or invalid data.asset_id'
+    ],
+    [
+      'publish without asset_id',
+      '{"data":{}}',
+      'asset/publish',
+      'missing or invalid data.asset_id'
+    ],
+    [
+      'file without asset_id',
+      '{"data":{"status":"CLOSED"}}',
+      'file/update',
+      'missing or invalid data.asset_id'
+    ],
+    [
+      'file that is not CLOSED',
+      '{"data":{"asset_id":"31e32478","status":"OPEN"}}',
+      'file/update',
+      'file is not CLOSED'
     ],
     ['unknown type', '{}', 'asset/delete', 'unknown webhookType']
   ])('discards messages with %s', async (_, body, webhookType, reason) => {
