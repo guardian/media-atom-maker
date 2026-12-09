@@ -4,14 +4,15 @@ The Lambda reads messages from SQS and sends their original JSON bodies to MAM,
 signed with HMAC. API Gateway tags each message with a `webhookType` SQS message
 attribute, which the Lambda uses to pick the MAM endpoint:
 
-| API Gateway path     | `webhookType`  | MAM endpoint                                      |
-| -------------------- | -------------- | ------------------------------------------------- |
-| `POST /webhook`      | `test`         | `POST /api/iconik/webhook`                        |
-| `POST /asset/create` | `asset/create` | `POST /api/iconik/assets/<data.asset_id>/atom`    |
+| API Gateway path      | `webhookType`   | MAM endpoint                                   |
+| --------------------- | --------------- | ---------------------------------------------- |
+| `POST /webhook`       | `test`          | `POST /api/iconik/webhook`                     |
+| `POST /asset/create`  | `asset/create`  | `POST /api/iconik/assets/<data.asset_id>/atom` |
+| `POST /asset/publish` | `asset/publish` | None: logged by the Lambda, not forwarded      |
 
 Messages without the attribute are treated as `test`. Messages with an unknown
-`webhookType`, or an `asset/create` payload without a valid `data.asset_id`, are
-logged and discarded.
+`webhookType`, or an `asset/create` payload without a valid `data.asset_id`,
+are logged and discarded.
 
 It reads the hostname and
 HMAC secret from Secrets Manager at
@@ -28,7 +29,8 @@ Other HTTP errors and network failures are reported as individual batch
 failures, retried by SQS, and eventually sent to the dead-letter queue.
 If secrets cannot be read, the whole batch is retried. SQS delivery is
 at least once, so MAM must tolerate duplicate webhooks. Logs include message
-IDs but not webhook payloads. MAM logs the payload.
+IDs but not webhook payloads, except for `asset/publish` webhooks, which are
+logged in full by the Lambda. MAM logs the payloads it receives.
 
 To check and build it:
 
@@ -49,6 +51,6 @@ publishes it to Riff-Raff with the CDK templates.
 
 The Riff-Raff deployment uploads the zip, deploys the CODE or PROD
 CloudFormation stack, then updates the Lambda code. After deployment, configure
-Iconik using the stack's `WebhookUrl` and `AssetCreateWebhookUrl` outputs and retrieve the API key value
+Iconik using the stack's `WebhookUrl`, `AssetCreateWebhookUrl` and `AssetPublishWebhookUrl` outputs and retrieve the API key value
 using the `ApiKeyId` output. The dead-letter queue alarm's SNS topic needs a
 subscription before it can notify anyone.
