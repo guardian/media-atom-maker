@@ -82,12 +82,15 @@ class IconikFileUploader(
               .map(_.message)
 
             version.map { assetVersion =>
-              val upload = UploadBuilder.build(
+              val built = UploadBuilder.build(
                 atom,
                 userEmail,
                 assetVersion,
                 UploadRequest(atom.id, file.name, file.size, selfHost = true),
                 awsConfig
+              )
+              val upload = built.copy(metadata =
+                built.metadata.copy(iconikSourceAssetId = Some(iconikAssetId))
               )
               stepFunctions.start(upload)
               log.info(

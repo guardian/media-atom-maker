@@ -3,11 +3,23 @@ package com.gu.media.iconik
 import com.gu.media.aws.DynamoAccess
 import org.scanamo.generic.semiauto._
 import org.scanamo.syntax._
-import org.scanamo.{ConditionNotMet, DynamoFormat, DynamoReadError, Table}
+import org.scanamo.{
+  ConditionNotMet,
+  DynamoFormat,
+  DynamoReadError,
+  ScanamoError,
+  Table
+}
 
 import java.time.Instant
 
-case class IconikAssetAtom(assetId: String, atomId: String, createdAt: String)
+case class IconikAssetAtom(
+    assetId: String,
+    atomId: String,
+    createdAt: String,
+    uploadedFileId: Option[String] = None,
+    uploadId: Option[String] = None
+)
 
 object IconikAssetAtom {
   implicit def dynamoFormat: DynamoFormat[IconikAssetAtom] =
@@ -44,4 +56,53 @@ class IconikAssetAtomStore(aws: DynamoAccess, tableName: String) {
       case Some(existing) => existing
       case None           => getOrClaim(claim.assetId, claim.atomId)
     }
+
+  /** Records that the Iconik file is being uploaded to the asset's atom.
+    * Returns false if that file was already claimed, so duplicate webhooks
+    * don't start a second upload.
+    */
+  def claimFileUpload(
+      assetId: String,
+      fileId: String
+  ): Either[ScanamoError, Boolean] =
+    aws.scanamo.exec(
+      table
+        .when(
+          attributeExists("assetId") and not("uploadedFileId" === fileId)
+        )
+        .update(
+          "assetId" === assetId,
+          set("uploadedFileId", fileId) and remove("uploadId")
+        )
+    ) match {
+      case Right(_)                 => Right(true)
+      case Left(ConditionNotMet(_)) => Right(false)
+      case Left(error)              => Left(error)
+    }
+
+  def recordUploadId(
+      assetId: String,
+      fileId: String,
+      uploadId: String
+  ): Either[ScanamoError, Unit] =
+    aws.scanamo
+      .exec(
+        table
+          .when("uploadedFileId" === fileId)
+          .update("assetId" === assetId, set("uploadId", uploadId))
+      )
+      .map(_ => ())
+
+  /** Undoes [[claimFileUpload]] so a retried webhook can try again. */
+  def releaseFileUpload(
+      assetId: String,
+      fileId: String
+  ): Either[ScanamoError, Unit] =
+    aws.scanamo
+      .exec(
+        table
+          .when("uploadedFileId" === fileId)
+          .update("assetId" === assetId, remove("uploadedFileId"))
+      )
+      .map(_ => ())
 }
