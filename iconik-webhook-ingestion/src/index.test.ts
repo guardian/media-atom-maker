@@ -120,6 +120,30 @@ describe('handler', () => {
     );
   });
 
+  it('logs asset publish webhooks without forwarding them', async () => {
+    const payload = {
+      event_type: 'assets',
+      object_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
+      operation: 'publish',
+      data: { asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4' }
+    };
+
+    await expect(
+      handler({
+        Records: [record('publish', JSON.stringify(payload), 'asset/publish')]
+      })
+    ).resolves.toEqual({ batchItemFailures: [] });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(console.log).toHaveBeenCalledWith(
+      JSON.stringify({
+        message: 'Received Iconik asset publish webhook',
+        sqsMessageId: 'publish',
+        webhookType: 'asset/publish',
+        payload
+      })
+    );
+  });
+
   it.each([
     ['missing data', '{}', 'asset/create', 'missing or invalid data.asset_id'],
     [

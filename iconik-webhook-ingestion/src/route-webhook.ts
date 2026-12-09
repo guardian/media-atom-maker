@@ -1,12 +1,13 @@
 export type WebhookRoute =
   | { kind: 'forward'; path: string }
+  | { kind: 'log'; message: string }
   | { kind: 'discard'; reason: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function assetCreateRoute(payload: unknown): WebhookRoute {
+function assetAtomRoute(payload: unknown): WebhookRoute {
   const assetId =
     isRecord(payload) && isRecord(payload.data)
       ? payload.data.asset_id
@@ -26,7 +27,9 @@ export function routeWebhook(
     case 'test':
       return { kind: 'forward', path: '/api/iconik/webhook' };
     case 'asset/create':
-      return assetCreateRoute(payload);
+      return assetAtomRoute(payload);
+    case 'asset/publish':
+      return { kind: 'log', message: 'Received Iconik asset publish webhook' };
     default:
       return { kind: 'discard', reason: 'unknown webhookType' };
   }
