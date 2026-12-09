@@ -37,17 +37,6 @@ export async function processRecord(
     );
     return;
   }
-  if (route.kind === 'log') {
-    console.log(
-      JSON.stringify({
-        message: route.message,
-        sqsMessageId: record.messageId,
-        webhookType,
-        payload
-      })
-    );
-    return;
-  }
 
   const response = await postWebhook(
     `${baseUrl}${route.path}`,

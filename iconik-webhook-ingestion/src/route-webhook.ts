@@ -1,6 +1,5 @@
 export type WebhookRoute =
   | { kind: 'forward'; path: string }
-  | { kind: 'log'; message: string }
   | { kind: 'discard'; reason: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -18,12 +17,12 @@ function validAssetId(data: Record<string, unknown> | undefined) {
     : undefined;
 }
 
-function assetAtomRoute(payload: unknown): WebhookRoute {
+function assetRoute(payload: unknown, endpoint: string): WebhookRoute {
   const assetId = validAssetId(payloadData(payload));
   if (!assetId) {
     return { kind: 'discard', reason: 'missing or invalid data.asset_id' };
   }
-  return { kind: 'forward', path: `/api/iconik/assets/${assetId}/atom` };
+  return { kind: 'forward', path: `/api/iconik/assets/${assetId}/${endpoint}` };
 }
 
 // Only CLOSED files have finished uploading to Iconik storage
@@ -48,9 +47,9 @@ export function routeWebhook(
     case 'test':
       return { kind: 'forward', path: '/api/iconik/webhook' };
     case 'asset/create':
-      return assetAtomRoute(payload);
+      return assetRoute(payload, 'atom');
     case 'asset/publish':
-      return { kind: 'log', message: 'Received Iconik asset publish webhook' };
+      return assetRoute(payload, 'publications');
     case 'file/update':
       return fileUploadRoute(payload);
     default:
