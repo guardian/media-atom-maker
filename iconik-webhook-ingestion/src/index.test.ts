@@ -120,6 +120,28 @@ describe('handler', () => {
     );
   });
 
+  it('routes file update webhooks to the test endpoint', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    const body = JSON.stringify({
+      event_type: 'files',
+      object_id: '32e37242-f31c-11f1-b869-622fed8c3303',
+      operation: 'update',
+      data: {
+        asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
+        id: '32e37242-f31c-11f1-b869-622fed8c3303',
+        status: 'CLOSED'
+      }
+    });
+
+    await expect(
+      handler({ Records: [record('file', body, 'file/update')] })
+    ).resolves.toEqual({ batchItemFailures: [] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://mam.example/api/iconik/webhook',
+      expect.objectContaining({ method: 'POST', body })
+    );
+  });
+
   it('logs asset publish webhooks without forwarding them', async () => {
     const payload = {
       event_type: 'assets',

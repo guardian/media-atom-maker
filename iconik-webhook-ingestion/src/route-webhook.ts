@@ -30,6 +30,9 @@ export function routeWebhook(
       return assetAtomRoute(payload);
     case 'asset/publish':
       return { kind: 'log', message: 'Received Iconik asset publish webhook' };
+    // Sent to the logging endpoint until MAM can upload files from these events
+    case 'file/update':
+      return { kind: 'forward', path: '/api/iconik/webhook' };
     default:
       return { kind: 'discard', reason: 'unknown webhookType' };
   }
