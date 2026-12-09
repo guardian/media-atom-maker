@@ -1,12 +1,15 @@
 import type { SQSEvent, SQSRecord } from 'aws-lambda';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readSecretValue } from './secrets-manager';
 import { handler } from './index';
 
-function record(messageId: string): SQSRecord {
+vi.mock('./secrets-manager');
+
+function record(messageId: string, body = '{"example":"webhook"}'): SQSRecord {
   return {
     messageId,
     receiptHandle: 'receipt',
-    body: '{"example":"webhook"}',
+    body,
     attributes: {
       ApproximateReceiveCount: '1',
       SentTimestamp: '0',
@@ -22,27 +25,128 @@ function record(messageId: string): SQSRecord {
 }
 
 describe('handler', () => {
-  afterEach(() => vi.restoreAllMocks());
+  const fetchMock = vi.fn<typeof fetch>();
+  const readSecretMock = vi.mocked(readSecretValue);
 
-  it('logs each received record and acknowledges the batch', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const event: SQSEvent = { Records: [record('first'), record('second')] };
+  beforeEach(() => {
+    vi.stubEnv('STAGE', 'CODE');
+    vi.stubGlobal('fetch', fetchMock);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-07T15:00:00Z'));
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    fetchMock.mockReset();
+    readSecretMock.mockReset();
+    readSecretMock.mockImplementation(name =>
+      Promise.resolve(
+        name.endsWith('/hostname') ? 'mam.example' : 'test-secret'
+      )
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('posts the original JSON body with an HMAC signature', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    const body = '{ "example": "webhook" }';
+    const event: SQSEvent = { Records: [record('first', body)] };
 
     await expect(handler(event)).resolves.toEqual({ batchItemFailures: [] });
-    expect(log).toHaveBeenCalledTimes(2);
-    expect(log).toHaveBeenNthCalledWith(
-      1,
-      JSON.stringify({
-        message: 'Received Iconik webhook',
-        sqsMessageId: 'first'
+    expect(readSecretMock).toHaveBeenCalledWith(
+      'media-service/CODE/media-atom-maker/hostname'
+    );
+    expect(readSecretMock).toHaveBeenCalledWith(
+      'media-service/CODE/media-atom-maker/hmac-secret'
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://mam.example/api/iconik/webhook',
+      expect.objectContaining({
+        method: 'POST',
+        body,
+        redirect: 'error',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Gu-Tools-HMAC-Date': 'Mon, 07 Dec 2026 15:00:00 GMT',
+          'X-Gu-Tools-HMAC-Token':
+            'HMAC Gyvj/4PRmI0NjAi+7n8hEO/qVO/+/cUd0z+TKYJ+XvE=',
+          'X-Gu-Tools-Service-Name': 'iconik-webhook-ingestion'
+        }
       })
     );
-    expect(log).toHaveBeenNthCalledWith(
-      2,
+  });
+
+  it('discards invalid JSON and continues processing valid messages', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+
+    await expect(
+      handler({
+        Records: [record('invalid', 'not json'), record('valid', 'null')]
+      })
+    ).resolves.toEqual({ batchItemFailures: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://mam.example/api/iconik/webhook',
+      expect.objectContaining({ body: 'null' })
+    );
+    expect(console.error).toHaveBeenCalledWith(
       JSON.stringify({
-        message: 'Received Iconik webhook',
-        sqsMessageId: 'second'
+        message: 'Discarding webhook with invalid JSON',
+        sqsMessageId: 'invalid'
       })
     );
+  });
+
+  it('retries only messages whose requests fail', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockRejectedValueOnce(new Error('network failure'));
+
+    await expect(
+      handler({
+        Records: [
+          record('success'),
+          record('missing-endpoint'),
+          record('server-error'),
+          record('network-error')
+        ]
+      })
+    ).resolves.toEqual({
+      batchItemFailures: [
+        { itemIdentifier: 'missing-endpoint' },
+        { itemIdentifier: 'server-error' },
+        { itemIdentifier: 'network-error' }
+      ]
+    });
+    expect(console.error).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['hostname', 'hmac-secret'])(
+    'fails the batch if the %s secret is empty',
+    async missing => {
+      readSecretMock.mockImplementation(name =>
+        Promise.resolve(name.endsWith(`/${missing}`) ? '' : 'value')
+      );
+
+      await expect(handler({ Records: [record('first')] })).rejects.toThrow(
+        'secret is empty'
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  );
+
+  it('fails the batch if Secrets Manager fails', async () => {
+    readSecretMock.mockRejectedValue(new Error('Secrets Manager unavailable'));
+
+    await expect(handler({ Records: [record('first')] })).rejects.toThrow(
+      'Secrets Manager unavailable'
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

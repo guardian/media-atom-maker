@@ -153,6 +153,16 @@ class IconikController(
       }
   }
 
+  def receiveWebhook(): Action[AnyContent] = APIHMACAuthAction { request =>
+    request.body.asJson match {
+      case Some(event) =>
+        log.info(s"Received Iconik webhook: ${Json.stringify(event)}")
+        Ok
+      case None =>
+        BadRequest("Unable to parse body as JSON")
+    }
+  }
+
   def syncCollection(id: String, dryRun: Boolean): Action[AnyContent] =
     APIHMACAuthAction.async {
       if (awsConfig.stage == "DEV") {
