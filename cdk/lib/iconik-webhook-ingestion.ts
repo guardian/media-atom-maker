@@ -179,7 +179,7 @@ export class IconikWebhookIngestion extends GuStack {
 			partitionKey: { name: 'assetId', type: AttributeType.STRING },
 			billingMode: BillingMode.PAY_PER_REQUEST,
 			pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
-			removalPolicy: RemovalPolicy.RETAIN,
+			removalPolicy: RemovalPolicy.DESTROY,
 		});
 
 		const alertTopic = new Topic(this, 'AlertTopic', {
