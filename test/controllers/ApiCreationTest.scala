@@ -1,10 +1,14 @@
 package controllers
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.gu.atom.data.{PreviewDynamoDataStoreV2, PublishedDynamoDataStoreV2}
 import com.gu.atom.play.ReindexController
 import com.gu.atom.publish.AtomPublisher
 import com.gu.contentatom.thrift.{Atom, ContentAtomEvent, EventType}
 import com.gu.media.{Capi, MediaAtomMakerPermissionsProvider, Permissions}
+import com.gu.media.iconik.IconikSyncService
 import com.gu.media.model.{
   IconikData,
   MediaAtom,
@@ -26,6 +30,7 @@ import data.DataStores
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.MockitoSugar.{mock, verify, verifyZeroInteractions, when}
+import org.scanamo.DynamoReadError
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import play.api.{
@@ -60,6 +65,7 @@ import java.time.format.DateTimeFormatter
 import java.util.{Base64, Locale, UUID}
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import scala.jdk.CollectionConverters._
 import scala.util.Success
 
 class ApiCreationTest extends AnyFlatSpec with Matchers {
@@ -203,11 +209,20 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       controllerComponents
     )
 
+    val iconik = new IconikController(
+      configuration.underlying,
+      aws,
+      auth,
+      stores,
+      mock[IconikSyncService[DynamoReadError]],
+      controllerComponents
+    )
+
     override lazy val router = new Routes(
       httpErrorHandler,
       api,
       mock[PlutoController],
-      mock[IconikController],
+      iconik,
       mock[IconikValidationController],
       uploads,
       mock[Youtube],
@@ -548,5 +563,77 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       when(app.permissions.hasPermission(Permissions.basicAccess, user))
         .thenReturn(true)
       app.assertRejected(app.browserRequest(user = user), FORBIDDEN)
+  }
+
+  "POST /api/iconik/webhook" should "accept and log JSON with a valid HMAC" in withApp {
+    app =>
+      val logger = app.iconik.log.asInstanceOf[Logger]
+      val appender = new ListAppender[ILoggingEvent]()
+      appender.start()
+      logger.addAppender(appender)
+      try {
+        val event = Json.obj(
+          "type" -> "collection.updated",
+          "id" -> "collection-123",
+          "details" -> Json.obj("name" -> "Test collection")
+        )
+        val webhook = FakeRequest(POST, "/api/iconik/webhook")
+          .withBody[JsValue](event)
+          .withHeaders(hmacHeaders(path = "/api/iconik/webhook"): _*)
+
+        status(route(app.application, webhook).get) shouldBe OK
+        appender.list.asScala.map(_.getFormattedMessage) should contain(
+          s"Received Iconik webhook: ${Json.stringify(event)}"
+        )
+        verifyZeroInteractions(app.preview, app.previewPublisher)
+      } finally {
+        logger.detachAppender(appender)
+        appender.stop()
+      }
+  }
+
+  it should "reject an invalid signature or missing credentials" in withApp {
+    app =>
+      val webhook = FakeRequest(POST, "/api/iconik/webhook")
+        .withBody[JsValue](Json.obj("type" -> "test"))
+      status(route(app.application, webhook).get) shouldBe UNAUTHORIZED
+      status(
+        route(
+          app.application,
+          webhook.withHeaders(
+            hmacHeaders("wrong-secret", path = "/api/iconik/webhook"): _*
+          )
+        ).get
+      ) shouldBe UNAUTHORIZED
+  }
+
+  it should "reject a non-JSON body after valid authentication" in withApp {
+    app =>
+      val webhook = FakeRequest(POST, "/api/iconik/webhook")
+        .withTextBody("not json")
+        .withHeaders(hmacHeaders(path = "/api/iconik/webhook"): _*)
+
+      status(route(app.application, webhook).get) shouldBe BAD_REQUEST
+  }
+
+  it should "reject malformed JSON sent with the JSON content type" in withApp {
+    app =>
+      val webhook = FakeRequest(POST, "/api/iconik/webhook")
+        .withTextBody("{broken")
+        .withHeaders(
+          hmacHeaders(path = "/api/iconik/webhook"): _*
+        )
+        .withHeaders(CONTENT_TYPE -> "application/json")
+
+      status(route(app.application, webhook).get) shouldBe BAD_REQUEST
+  }
+
+  it should "accept valid JSON values without requiring an object" in withApp {
+    app =>
+      val webhook = FakeRequest(POST, "/api/iconik/webhook")
+        .withBody[JsValue](Json.parse("null"))
+        .withHeaders(hmacHeaders(path = "/api/iconik/webhook"): _*)
+
+      status(route(app.application, webhook).get) shouldBe OK
   }
 }
