@@ -2,6 +2,7 @@ package com.gu.media.iconik
 
 import cats.data.EitherT
 import cats.implicits._
+import com.gu.media.iconik.IconikHierarchy._
 import play.api.libs.json.{JsNull, JsObject, Json, OWrites, Writes}
 
 import java.time.{LocalDateTime, ZoneOffset}
@@ -178,34 +179,6 @@ class IconikSyncService[E](
 
   private val cachedLibraryRoot = new AtomicReference[Option[String]](None)
   private val maxHierarchyDepth = 6
-
-  private sealed trait ResolvedEntity {
-    def entityType: IconikSyncEntityType
-  }
-  private case class ResolvedWorkingGroup(id: String, title: String)
-      extends ResolvedEntity {
-    val entityType = IconikSyncEntityType.WorkingGroup
-  }
-  private case class ResolvedCommission(
-      id: String,
-      title: String,
-      workingGroupId: String,
-      workingGroupTitle: String,
-      year: Option[String]
-  ) extends ResolvedEntity {
-    val entityType = IconikSyncEntityType.Commission
-  }
-  private case class ResolvedProject(
-      id: String,
-      title: String,
-      commissionId: String,
-      commissionTitle: String,
-      workingGroupId: String,
-      workingGroupTitle: String,
-      commissionYear: Option[String]
-  ) extends ResolvedEntity {
-    val entityType = IconikSyncEntityType.Project
-  }
 
   private case class StoredState(
       project: Option[IconikProject],
@@ -427,7 +400,13 @@ class IconikSyncService[E](
       ancestors <- walkAncestors(id, collection)
       (rootId, nodesFromTop) = ancestors
       _ <- verifyLibraryRoot(rootId)
-      resolved <- EitherT.fromEither[Future](classify(id, nodesFromTop, stored))
+      resolved <- EitherT.fromEither[Future](
+        IconikHierarchy.classify(
+          id,
+          nodesFromTop,
+          isKnownProject = stored.project.isDefined
+        )
+      )
       _ <- EitherT.fromEither[Future](
         stored.storedType.filter(_ != resolved.entityType).toLeft(()).left.map {
           existingType =>
@@ -585,81 +564,6 @@ class IconikSyncService[E](
           }
       )
     } yield rootId
-
-  private def classify(
-      id: String,
-      nodesFromTop: Vector[(String, IconikCollection)],
-      stored: StoredState
-  ): Either[IconikSyncError, ResolvedEntity] = {
-    def isFourDigitYear(title: String): Boolean = title.matches("\\d{4}")
-
-    nodesFromTop match {
-      case Vector((wgId, wgCol)) =>
-        Right(ResolvedWorkingGroup(wgId, wgCol.title))
-
-      case Vector((wgId, wgCol), (commId, commCol)) =>
-        Right(
-          ResolvedCommission(
-            id = commId,
-            title = commCol.title,
-            workingGroupId = wgId,
-            workingGroupTitle = wgCol.title,
-            year = None
-          )
-        )
-
-      case Vector((wgId, wgCol), (midId, midCol), (leafId, leafCol)) =>
-        if (isFourDigitYear(midCol.title) && stored.project.isEmpty) {
-          Right(
-            ResolvedCommission(
-              id = leafId,
-              title = leafCol.title,
-              workingGroupId = wgId,
-              workingGroupTitle = wgCol.title,
-              year = Some(midCol.title)
-            )
-          )
-        } else {
-          Right(
-            ResolvedProject(
-              id = leafId,
-              title = leafCol.title,
-              commissionId = midId,
-              commissionTitle = midCol.title,
-              workingGroupId = wgId,
-              workingGroupTitle = wgCol.title,
-              commissionYear = None
-            )
-          )
-        }
-
-      case Vector(
-            (wgId, wgCol),
-            (_, yearCol),
-            (commId, commCol),
-            (projId, projCol)
-          ) if isFourDigitYear(yearCol.title) =>
-        Right(
-          ResolvedProject(
-            id = projId,
-            title = projCol.title,
-            commissionId = commId,
-            commissionTitle = commCol.title,
-            workingGroupId = wgId,
-            workingGroupTitle = wgCol.title,
-            commissionYear = Some(yearCol.title)
-          )
-        )
-
-      case _ =>
-        Left(
-          SyncInvalidHierarchy(
-            id,
-            "Collection does not match Working Group / [Year] / Commission / Project hierarchy"
-          )
-        )
-    }
-  }
 
   private def planResolved(
       resolved: ResolvedEntity,

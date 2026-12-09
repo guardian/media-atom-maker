@@ -2,6 +2,7 @@ package controllers
 
 import com.gu.media.iconik.{
   IconikApiClient,
+  IconikAssetResponse,
   IconikCollection,
   IconikCredentials,
   IconikRequestFailure
@@ -72,6 +73,44 @@ class IconikApiClientTest extends AnyFlatSpec with Matchers {
     ) shouldBe
       Left(
         IconikRequestFailure("Iconik returned HTTP 500 for collection failed")
+      )
+  }
+
+  it should "fetch an asset by id from the assets list endpoint" in {
+    val wsClient = mock[WSClient]
+    val credentials = IconikCredentials("test-app", "test-token")
+    val request = mock[WSRequest]
+    val response = mock[WSResponse]
+    when(wsClient.url("https://app.iconik.io/API/assets/v1/assets/"))
+      .thenReturn(request)
+    when(request.addQueryStringParameters("ids" -> "asset-1"))
+      .thenReturn(request)
+    when(
+      request.addHttpHeaders(
+        "App-ID" -> credentials.appId,
+        "Auth-Token" -> credentials.token,
+        "Accept" -> "application/json"
+      )
+    ).thenReturn(request)
+    when(request.get()).thenReturn(Future.successful(response))
+    when(response.status).thenReturn(200)
+    when(response.json).thenReturn(
+      Json.obj(
+        "objects" -> Json.arr(
+          Json.obj(
+            "id" -> "asset-1",
+            "title" -> "clip.mp4",
+            "in_collections" -> Json.arr("c1", "c2")
+          )
+        )
+      )
+    )
+
+    val client = new IconikApiClient(wsClient)
+
+    Await.result(client.getAsset("asset-1", credentials), 5.seconds) shouldBe
+      Right(
+        Some(IconikAssetResponse("asset-1", "clip.mp4", List("c1", "c2")))
       )
   }
 }
