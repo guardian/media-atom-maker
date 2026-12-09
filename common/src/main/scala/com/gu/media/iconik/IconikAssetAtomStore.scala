@@ -18,17 +18,56 @@ case class IconikAssetAtom(
     atomId: String,
     createdAt: String,
     uploadedFileId: Option[String] = None,
-    uploadId: Option[String] = None
+    uploadId: Option[String] = None,
+    publications: Option[List[IconikPublication]] = None,
+    publicationsUpdatedAt: Option[String] = None
 )
 
 object IconikAssetAtom {
+  implicit def publicationFormat: DynamoFormat[IconikPublication] =
+    deriveDynamoFormat
+
   implicit def dynamoFormat: DynamoFormat[IconikAssetAtom] =
     deriveDynamoFormat
 }
 
 /** Records which atom was created for an Iconik asset. */
 class IconikAssetAtomStore(aws: DynamoAccess, tableName: String) {
+  import IconikAssetAtom.publicationFormat
+  import IconikAssetAtomStore.AtomIdIndex
+
   private val table = Table[IconikAssetAtom](tableName)
+
+  /** Uses the `atomId` global secondary index. */
+  def getByAtomId(
+      atomId: String
+  ): Either[DynamoReadError, Option[IconikAssetAtom]] =
+    aws.scanamo
+      .exec(table.index(AtomIdIndex).query("atomId" === atomId))
+      .headOption
+      .map(_.map(Some(_)))
+      .getOrElse(Right(None))
+
+  /** Replaces the asset's stored publications. Returns false if the asset has
+    * no atom, so publications of assets MAM doesn't know about are ignored.
+    */
+  def recordPublications(
+      assetId: String,
+      publications: List[IconikPublication]
+  ): Either[ScanamoError, Boolean] =
+    aws.scanamo.exec(
+      table
+        .when(attributeExists("assetId"))
+        .update(
+          "assetId" === assetId,
+          set("publications", publications) and
+            set("publicationsUpdatedAt", Instant.now().toString)
+        )
+    ) match {
+      case Right(_)                 => Right(true)
+      case Left(ConditionNotMet(_)) => Right(false)
+      case Left(error)              => Left(error)
+    }
 
   /** Stores the mapping unless the asset already has one. Returns the mapping
     * that is stored afterwards, so repeated deliveries for the same asset all
@@ -105,4 +144,8 @@ class IconikAssetAtomStore(aws: DynamoAccess, tableName: String) {
           .update("assetId" === assetId, remove("uploadedFileId"))
       )
       .map(_ => ())
+}
+
+object IconikAssetAtomStore {
+  val AtomIdIndex = "atomId-index"
 }

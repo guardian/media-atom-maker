@@ -1,5 +1,7 @@
 package controllers
 
+import play.api.mvc.request.RequestTarget
+
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
@@ -20,6 +22,7 @@ import com.gu.media.iconik.{
   IconikPublicationClient,
   IconikCredentials,
   IconikFile,
+  IconikPublication,
   IconikRequestFailure,
   IconikSyncService
 }
@@ -62,7 +65,7 @@ import play.api.{
   Mode
 }
 import play.api.inject.DefaultApplicationLifecycle
-import play.api.libs.json.{JsValue, Json}
+import play.api.libs.json.{JsNull, JsValue, Json}
 import play.api.libs.ws.WSClient
 import play.api.mvc.{
   ControllerComponents,
@@ -189,6 +192,7 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     val iconikAssetAtomStore = mock[IconikAssetAtomStore]
     val iconikCredentials = IconikCredentials("test-app-id", "test-token")
     val iconikFileUploader = mock[IconikFileUploader]
+    val iconikPublicationClient = mock[IconikPublicationClient]
 
     when(stores.iconikAssetAtomStore).thenReturn(iconikAssetAtomStore)
     when(stores.preview).thenReturn(preview)
@@ -249,7 +253,7 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       stores,
       mock[IconikSyncService[DynamoReadError]],
       iconikAssetClient,
-      mock[IconikPublicationClient],
+      iconikPublicationClient,
       iconikCredentials,
       iconikFileUploader,
       controllerComponents
@@ -812,5 +816,120 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
 
     status(route(app.application, uploadRequest).get) shouldBe BAD_GATEWAY
     verifyZeroInteractions(app.iconikAssetAtomStore, app.iconikFileUploader)
+  }
+
+  private val publishPath = "/api/iconik/assets/asset-123/publications"
+  private val publication =
+    IconikPublication(
+      "post-1",
+      Some("tiktok"),
+      Some("guardian"),
+      Some("2026-12-09T10:00:00Z"),
+      Some("PUBLISHED")
+    )
+
+  private def publishRequest =
+    FakeRequest(POST, publishPath)
+      .withBody[JsValue](
+        Json.obj("data" -> Json.obj("asset_id" -> "asset-123"))
+      )
+      .withHeaders(hmacHeaders(path = publishPath): _*)
+
+  private def getPublications(app: TestComponents) =
+    app.iconikPublicationClient.getPublications(
+      "asset-123",
+      app.iconikCredentials
+    )
+
+  "POST /api/iconik/assets/:id/publications" should "store the asset's publications from Iconik" in withApp {
+    app =>
+      when(getPublications(app))
+        .thenReturn(Future.successful(Right(List(publication))))
+      when(
+        app.iconikAssetAtomStore
+          .recordPublications("asset-123", List(publication))
+      ).thenReturn(Right(true))
+
+      val result = route(app.application, publishRequest).get
+      status(result) shouldBe OK
+      verify(app.iconikAssetAtomStore)
+        .recordPublications("asset-123", List(publication))
+  }
+
+  it should "ignore assets without an atom" in withApp { app =>
+    when(getPublications(app))
+      .thenReturn(Future.successful(Right(List(publication))))
+    when(
+      app.iconikAssetAtomStore
+        .recordPublications("asset-123", List(publication))
+    ).thenReturn(Right(false))
+
+    status(route(app.application, publishRequest).get) shouldBe OK
+  }
+
+  it should "return 502 without storing anything when Iconik fails" in withApp {
+    app =>
+      when(getPublications(app)).thenReturn(
+        Future.successful(Left(IconikRequestFailure("boom", None)))
+      )
+
+      status(route(app.application, publishRequest).get) shouldBe BAD_GATEWAY
+      verifyZeroInteractions(app.iconikAssetAtomStore)
+  }
+
+  it should "reject missing credentials" in withApp { app =>
+    val webhook = FakeRequest(POST, publishPath)
+      .withBody[JsValue](Json.obj("data" -> Json.obj()))
+    status(route(app.application, webhook).get) shouldBe UNAUTHORIZED
+    verifyZeroInteractions(app.iconikPublicationClient)
+  }
+
+  private def atomPublicationsRequest(app: TestComponents) =
+    app
+      .browserRequest()
+      .withMethod(GET)
+      .withTarget(
+        RequestTarget(
+          "/api/atoms/atom-1/iconik-publications",
+          "/api/atoms/atom-1/iconik-publications",
+          Map.empty
+        )
+      )
+
+  "GET /api/atoms/:id/iconik-publications" should "return the stored publications of the atom's asset" in withApp {
+    app =>
+      when(app.iconikAssetAtomStore.getByAtomId("atom-1")).thenReturn(
+        Right(
+          Some(
+            IconikAssetAtom(
+              "asset-123",
+              "atom-1",
+              hmacInstant.toString,
+              publications = Some(List(publication)),
+              publicationsUpdatedAt = Some("2026-12-09T10:01:00Z")
+            )
+          )
+        )
+      )
+
+      val result = route(app.application, atomPublicationsRequest(app)).get
+      status(result) shouldBe OK
+      contentAsJson(result) shouldBe Json.obj(
+        "publications" -> Json.toJson(List(publication)),
+        "updatedAt" -> "2026-12-09T10:01:00Z"
+      )
+  }
+
+  it should "return no publications for atoms without an Iconik asset" in withApp {
+    app =>
+      when(app.iconikAssetAtomStore.getByAtomId("atom-1"))
+        .thenReturn(Right(None))
+
+      val result = route(app.application, atomPublicationsRequest(app)).get
+      status(result) shouldBe OK
+      contentAsJson(result) shouldBe Json.obj(
+        "publications" -> Json.arr(),
+        "updatedAt" -> JsNull
+      )
   }
 }

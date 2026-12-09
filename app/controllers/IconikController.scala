@@ -8,6 +8,7 @@ import com.gu.media.iconik.{
   IconikAssetClient,
   IconikCredentials,
   IconikFile,
+  IconikPublication,
   IconikPublicationClient,
   IconikSyncService,
   IconikUpsertRequest,
@@ -344,19 +345,67 @@ class IconikController(
         created.fold(Future.successful, f(mapping, _))
     }
 
-  // Off-platform posts of the asset, e.g. to TikTok
-  def getPublications(assetId: String): Action[AnyContent] =
-    APIHMACAuthAction.async {
+  /** Called when the asset is published from Iconik, e.g. to TikTok. Fetches
+    * all of the asset's publications and replaces the stored ones, so repeated
+    * or out-of-order webhooks are harmless.
+    */
+  def receivePublished(assetId: String): Action[AnyContent] =
+    APIHMACAuthAction.async { req =>
+      req.body.asJson.foreach(event =>
+        log.info(s"Received Iconik publish webhook: ${Json.stringify(event)}")
+      )
       iconikPublicationClient
         .getPublications(assetId, iconikCredentials)
         .map {
-          case Right(publications) => Ok(Json.toJson(publications))
           case Left(failure) =>
-            failure.cause.fold(log.error(failure.message))(
-              log.error(failure.message, _)
+            val message = s"failed to get publications of iconik asset $assetId"
+            failure.cause.fold(log.error(s"$message: ${failure.message}"))(
+              log.error(message, _)
             )
-            BadGateway(errorJson(failure.message))
+            BadGateway(errorJson("Failed to fetch publications from Iconik"))
+
+          case Right(publications) =>
+            stores.iconikAssetAtomStore
+              .recordPublications(assetId, publications) match {
+              case Left(error) =>
+                log.error(
+                  s"dynamo failure recording publications of iconik asset $assetId: $error"
+                )
+                ServiceUnavailable(errorJson("Failed to access DynamoDB"))
+
+              case Right(false) =>
+                log.info(
+                  s"Ignoring publications of iconik asset $assetId, which has no atom"
+                )
+                Ok(Json.obj("status" -> "asset has no atom"))
+
+              case Right(true) =>
+                Ok(Json.obj("publications" -> publications.size))
+            }
         }
+    }
+
+  /** Off-platform publications stored for the atom's Iconik asset. */
+  def getAtomPublications(atomId: String): Action[AnyContent] =
+    APIAuthAction {
+      stores.iconikAssetAtomStore.getByAtomId(atomId) match {
+        case Left(error) =>
+          log.error(
+            s"dynamo failure getting iconik publications of atom $atomId: ${DynamoReadError
+                .describe(error)}"
+          )
+          ServiceUnavailable(errorJson("Failed to access DynamoDB"))
+
+        case Right(mapping) =>
+          val publications: List[IconikPublication] =
+            mapping.flatMap(_.publications).getOrElse(Nil)
+          Ok(
+            Json.obj(
+              "publications" -> publications,
+              "updatedAt" -> mapping.flatMap(_.publicationsUpdatedAt)
+            )
+          )
+      }
     }
 
   private def errorJson(message: String) = Json.obj("error" -> message)
