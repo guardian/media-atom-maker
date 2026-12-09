@@ -32,7 +32,6 @@ DELETE         /api/iconik/commissions/:id                      controllers.Icon
 PUT            /api/iconik/projects                             controllers.IconikController.upsertIconikData()
 POST           /api/iconik/webhook                              controllers.IconikController.receiveWebhook()
 POST           /api/iconik/assets/:id/atom                      controllers.IconikController.receiveAssetCreated(id)
-POST           /api/iconik/assets/:id/publish                   controllers.IconikController.receiveAssetPublished(id)
 GET            /api/iconik/projects/:id                         controllers.IconikController.getProject(id)
 GET            /api/iconik/working-groups                       controllers.IconikController.getWorkingGroups()
 GET            /api/iconik/working-groups/:id                    controllers.IconikController.getWorkingGroup(id)
