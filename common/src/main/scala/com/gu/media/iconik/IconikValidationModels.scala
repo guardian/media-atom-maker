@@ -64,6 +64,17 @@ object IconikCollection {
   }
 }
 
+case class IconikAsset(id: String, title: String)
+
+object IconikAsset {
+  implicit val reads: Reads[IconikAsset] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      title <- (json \ "title").validate[String]
+    } yield IconikAsset(id, title)
+  }
+}
+
 case class IconikEntityValidationResult(
     entityType: String,
     id: String,

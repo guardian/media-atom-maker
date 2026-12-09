@@ -267,6 +267,8 @@ class MediaAtomMaker(context: Context)
     hmacAuthActions,
     stores,
     iconikSyncService,
+    iconikApiClient,
+    iconikCredentials,
     controllerComponents
   )
   private val iconikValidationController = new IconikValidationController(
