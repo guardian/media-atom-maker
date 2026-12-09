@@ -1,0 +1,26 @@
+{
+  "name": "iconik-webhook-ingestion",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint:ci": "eslint --no-error-on-unmatched-pattern -c ./eslint.config.mjs",
+    "typecheck": "tsc --noEmit --project tsconfig.json",
+    "test:ci": "vitest --run",
+    "build": "esbuild src/index.ts --bundle --minify --outfile=target/index.js --platform=node"
+  },
+  "devDependencies": {
+    "@guardian/eslint-config": "12.0.0",
+    "@guardian/tsconfig": "^1.0.0",
+    "@types/aws-lambda": "8.10.152",
+    "@types/node": "22.15.35",
+    "esbuild": "0.28.1",
+    "eslint": "9.37.0",
+    "eslint-config-prettier": "10.1.8",
+    "eslint-plugin-prettier": "5.2.1",
+    "prettier": "3.3.3",
+    "typescript": "5.5.2",
+    "vite": "8.3.5",
+    "vitest": "5.0.5"
+  }
+}
