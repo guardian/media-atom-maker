@@ -116,6 +116,42 @@ request creates revision 1 with no published change record, assets, active
 version or duration. It saves to the preview store and publishes a preview update,
 not a live publication, upload or YouTube operation.
 
+To associate an existing Iconik hierarchy and placeholder asset at creation,
+include the optional top-level `iconikData` object:
+
+```json
+{
+  "title": "Example draft",
+  "category": "News",
+  "contentChangeDetails": { "revision": 0 },
+  "keywords": [],
+  "blockAds": false,
+  "tags": [],
+  "byline": [],
+  "commissioningDesks": [],
+  "atomTagIds": [],
+  "iconikData": {
+    "workingGroupId": "<working-group-id>",
+    "commissionId": "<commission-id>",
+    "projectId": "<project-id>",
+    "masterPlaceholderId": "<placeholder-asset-id>"
+  }
+}
+```
+
+All four Iconik fields are optional. Supply the existing IDs, not display names;
+they are persisted without validating or deriving the hierarchy. The Iconik tab
+looks up Working Group, Commission and Project names from MAM's ingested Iconik
+records, so those records must be available for their names to display. When
+`masterPlaceholderId` is present, the tab also offers **Open asset in Iconik**,
+linking to `https://app.iconik.io/asset/<placeholder-asset-id>` independently of
+the existing project link. This is an Iconik asset ID, not an atom ID or project
+collection ID.
+
+Creation only stores these associations and emits the preview update; it does
+not send an Iconik project-assignment notification or create a placeholder asset.
+Omitting `iconikData` preserves the existing creation behaviour.
+
 Access is granted to holders of any secret accepted by the configured HMAC
 verifier; this is **not a create-only credential**. The service-name header is
 caller-supplied attribution, not a verified service identity or permission

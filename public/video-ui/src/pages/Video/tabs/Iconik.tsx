@@ -51,6 +51,18 @@ export const IconikTabPanel = ({ video, ...rest }: { video: Video }) => {
                   </Icon>
                 </a>
               )}
+              {video.iconikData?.masterPlaceholderId && (
+                <a
+                  className="button inline-block"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href={`https://app.iconik.io/asset/${encodeURIComponent(video.iconikData.masterPlaceholderId)}`}
+                >
+                  <Icon icon="open_in_new" className="icon__edit">
+                    Open asset in Iconik
+                  </Icon>
+                </a>
+              )}
             </div>
           </div>
         )}
