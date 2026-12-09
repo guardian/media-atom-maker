@@ -23,6 +23,8 @@ import com.gu.media.iconik.{
 import com.gu.media.model.{
   MediaAtom,
   MediaAtomPublishSettings,
+  Platform,
+  VideoPlayerFormat,
   User => AtomUser
 }
 import com.gu.media.telemetry.Telemetry
@@ -635,9 +637,11 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       verify(app.preview).createAtom(saved.capture())
       verify(app.previewPublisher).publishAtomEvent(event.capture())
       saved.getValue.id shouldBe mapping.atomId
-      MediaAtom
+      val created = MediaAtom
         .fromThrift(saved.getValue, MediaAtomPublishSettings(mapping.atomId))
-        .title shouldBe asset.title
+      created.title shouldBe asset.title
+      created.platform shouldBe Some(Platform.Url)
+      created.videoPlayerFormat shouldBe Some(VideoPlayerFormat.Default)
       event.getValue.atom shouldBe saved.getValue
       app.assertNoExternalEffects()
   }

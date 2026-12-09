@@ -6,7 +6,8 @@ import com.gu.atom.data.{IDConflictError, IDNotFound}
 import com.gu.contentatom.thrift.atom.media.{
   Category => ThriftCategory,
   MediaAtom => ThriftMediaAtom,
-  Metadata => ThriftMetadata
+  Metadata => ThriftMetadata,
+  SelfHostData => ThriftSelfHostData
 }
 import com.gu.contentatom.thrift.{
   AtomData,
@@ -21,7 +22,9 @@ import com.gu.media.model.{
   AuditMessage,
   ChangeRecord,
   MediaAtom,
-  MediaAtomPublishSettings
+  MediaAtomPublishSettings,
+  Platform,
+  VideoPlayerFormat
 }
 import com.gu.pandomainauth.model.{User => PandaUser}
 import data.DataStores
@@ -77,9 +80,15 @@ case class CreateAtomFromIconikAssetCommand(
               categoryId = None,
               channelId = None,
               privacyStatus = None,
-              expiryDate = None
+              expiryDate = None,
+              selfHost = Some(
+                ThriftSelfHostData(
+                  videoPlayerFormat = Some(VideoPlayerFormat.Default.asThrift)
+                )
+              )
             )
-          )
+          ),
+          platform = Some(Platform.Url.asThrift)
         )
       ),
       contentChangeDetails = ContentChangeDetails(
