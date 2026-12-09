@@ -1,0 +1,190 @@
+import type { GuStackProps } from '@guardian/cdk/lib/constructs/core';
+import { GuStack } from '@guardian/cdk/lib/constructs/core';
+import { GuLambdaFunction } from '@guardian/cdk/lib/constructs/lambda';
+import type { App } from 'aws-cdk-lib';
+import { Aws, CfnOutput, Duration, Tags } from 'aws-cdk-lib';
+import {
+	ApiKeySourceType,
+	AwsIntegration,
+	EndpointType,
+	PassthroughBehavior,
+	RestApi,
+} from 'aws-cdk-lib/aws-apigateway';
+import {
+	Alarm,
+	ComparisonOperator,
+	TreatMissingData,
+} from 'aws-cdk-lib/aws-cloudwatch';
+import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
+import { PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
+import { Runtime } from 'aws-cdk-lib/aws-lambda';
+import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
+import { Topic } from 'aws-cdk-lib/aws-sns';
+import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
+
+const app = 'iconik-webhook-ingestion';
+
+const lambdaTimeout = Duration.seconds(30);
+
+// Media Atom Maker lambda artifacts live in this bucket (see conf/riff-raff.yaml)
+const artifactBucketSsmPath = '/media-atom-maker/artifact.bucket';
+
+export class IconikWebhookIngestion extends GuStack {
+	constructor(scope: App, id: string, props: GuStackProps) {
+		super(scope, id, props);
+
+		const { stage } = props;
+
+		Tags.of(this).add('App', app);
+
+		const deadLetterQueue = new Queue(this, 'DeadLetterQueue', {
+			queueName: `${app}-dlq-${stage}`,
+			retentionPeriod: Duration.days(14),
+			encryption: QueueEncryption.SQS_MANAGED,
+			enforceSSL: true,
+		});
+
+		const queue = new Queue(this, 'Queue', {
+			queueName: `${app}-${stage}`,
+			// AWS recommends at least 6x the consuming lambda's timeout
+			visibilityTimeout: Duration.seconds(lambdaTimeout.toSeconds() * 6),
+			encryption: QueueEncryption.SQS_MANAGED,
+			enforceSSL: true,
+			deadLetterQueue: { queue: deadLetterQueue, maxReceiveCount: 5 },
+		});
+
+		const apiGatewaySqsRole = new Role(this, 'ApiGatewaySqsRole', {
+			assumedBy: new ServicePrincipal('apigateway.amazonaws.com'),
+		});
+		queue.grantSendMessages(apiGatewaySqsRole);
+
+		const sqsIntegration = new AwsIntegration({
+			service: 'sqs',
+			path: `${Aws.ACCOUNT_ID}/${queue.queueName}`,
+			integrationHttpMethod: 'POST',
+			options: {
+				credentialsRole: apiGatewaySqsRole,
+				// reject content types without a request template rather than forwarding them unmodified to SQS
+				passthroughBehavior: PassthroughBehavior.NEVER,
+				requestParameters: {
+					'integration.request.header.Content-Type':
+						"'application/x-www-form-urlencoded'",
+				},
+				requestTemplates: {
+					'application/json': [
+						'Action=SendMessage',
+						'MessageBody=$util.urlEncode($input.body)',
+						'MessageAttribute.1.Name=apiGatewayRequestId',
+						'MessageAttribute.1.Value.DataType=String',
+						'MessageAttribute.1.Value.StringValue=$util.urlEncode($context.requestId)',
+					].join('&'),
+				},
+				integrationResponses: [
+					{
+						statusCode: '200',
+						responseTemplates: {
+							'application/json': '{"requestId":"$context.requestId"}',
+						},
+					},
+					{
+						statusCode: '500',
+						selectionPattern: '[45]\\d{2}',
+						responseTemplates: {
+							'application/json': '{"error":"Failed to enqueue webhook"}',
+						},
+					},
+				],
+			},
+		});
+
+		const api = new RestApi(this, 'Api', {
+			restApiName: `${app}-${stage}`,
+			description:
+				'Receives Iconik webhooks and enqueues them to SQS for media-atom-maker',
+			endpointTypes: [EndpointType.REGIONAL],
+			apiKeySourceType: ApiKeySourceType.HEADER,
+			cloudWatchRole: false,
+			deployOptions: {
+				stageName: stage,
+				throttlingRateLimit: 50,
+				throttlingBurstLimit: 100,
+			},
+		});
+
+		api.root.addResource('webhook').addMethod('POST', sqsIntegration, {
+			apiKeyRequired: true,
+			methodResponses: [{ statusCode: '200' }, { statusCode: '500' }],
+		});
+
+		const apiKey = api.addApiKey('ApiKey', {
+			apiKeyName: `${app}-${stage}`,
+			description: 'Sent by Iconik in the x-api-key header of webhook requests',
+		});
+
+		api
+			.addUsagePlan('UsagePlan', {
+				name: `${app}-${stage}`,
+				throttle: { rateLimit: 50, burstLimit: 100 },
+				apiStages: [{ api, stage: api.deploymentStage }],
+			})
+			.addApiKey(apiKey);
+
+		const lambda = new GuLambdaFunction(this, 'Lambda', {
+			app,
+			functionName: `${app}-${stage}`,
+			fileName: `${app}.zip`,
+			bucketNamePath: artifactBucketSsmPath,
+			handler: 'index.handler',
+			runtime: Runtime.NODEJS_22_X,
+			timeout: lambdaTimeout,
+		});
+
+		lambda.addEventSource(
+			new SqsEventSource(queue, {
+				batchSize: 10,
+				reportBatchItemFailures: true,
+				// limit concurrent requests to media-atom-maker
+				maxConcurrency: 5,
+			}),
+		);
+
+		lambda.addToRolePolicy(
+			new PolicyStatement({
+				actions: ['secretsmanager:GetSecretValue'],
+				resources: ['hostname', 'hmac-secret'].map(
+					(name) =>
+						`arn:aws:secretsmanager:${Aws.REGION}:${Aws.ACCOUNT_ID}:secret:media-service/${stage}/media-atom-maker/${name}-*`,
+				),
+			}),
+		);
+
+		const alertTopic = new Topic(this, 'AlertTopic', {
+			displayName: `${app} alerts (${stage})`,
+		});
+
+		new Alarm(this, 'DeadLetterQueueAlarm', {
+			alarmName: `${app}-dlq-not-empty-${stage}`,
+			alarmDescription: `Iconik webhooks failed to be delivered to media-atom-maker and are in ${deadLetterQueue.queueName}`,
+			metric: deadLetterQueue.metricApproximateNumberOfMessagesVisible({
+				period: Duration.minutes(5),
+				statistic: 'Maximum',
+			}),
+			threshold: 1,
+			comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+			evaluationPeriods: 1,
+			treatMissingData: TreatMissingData.NOT_BREACHING,
+			actionsEnabled: stage === 'PROD',
+		}).addAlarmAction(new SnsAction(alertTopic));
+
+		new CfnOutput(this, 'WebhookUrl', {
+			value: api.urlForPath('/webhook'),
+			description: 'URL to configure as the Iconik webhook target',
+		});
+
+		new CfnOutput(this, 'ApiKeyId', {
+			value: apiKey.keyId,
+			description:
+				'Retrieve the value with: aws apigateway get-api-key --include-value --api-key <id>',
+		});
+	}
+}

@@ -1,0 +1,974 @@
+exports[`The IconikWebhookIngestion stack > matches the snapshot 1`] = `
+{
+  "Metadata": {
+    "gu:cdk:constructs": [
+      "GuLambdaFunction"
+    ],
+    "gu:cdk:version": "TEST"
+  },
+  "Resources": {
+    "DeadLetterQueue9F481546": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "MessageRetentionPeriod": 1209600,
+        "QueueName": "iconik-webhook-ingestion-dlq-TEST",
+        "SqsManagedSseEnabled": true,
+        "Tags": [
+          {
+            "Key": "App",
+            "Value": "iconik-webhook-ingestion"
+          },
+          {
+            "Key": "gu:cdk:version",
+            "Value": "TEST"
+          },
+          {
+            "Key": "gu:repo",
+            "Value": "guardian/media-atom-maker"
+          },
+          {
+            "Key": "Stack",
+            "Value": "media-service"
+          },
+          {
+            "Key": "Stage",
+            "Value": "TEST"
+          }
+        ]
+      },
+      "UpdateReplacePolicy": "Delete",
+      "DeletionPolicy": "Delete"
+    },
+    "DeadLetterQueuePolicyB1FB890C": {
+      "Type": "AWS::SQS::QueuePolicy",
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sqs:*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              },
+              "Effect": "Deny",
+              "Principal": {
+                "AWS": "*"
+              },
+              "Resource": {
+                "Fn::GetAtt": [
+                  "DeadLetterQueue9F481546",
+                  "Arn"
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "Queues": [
+          {
+            "Ref": "DeadLetterQueue9F481546"
+          }
+        ]
+      }
+    },
+    "Queue4A7E3555": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "QueueName": "iconik-webhook-ingestion-TEST",
+        "RedrivePolicy": {
+          "deadLetterTargetArn": {
+            "Fn::GetAtt": [
+              "DeadLetterQueue9F481546",
+              "Arn"
+            ]
+          },
+          "maxReceiveCount": 5
+        },
+        "SqsManagedSseEnabled": true,
+        "Tags": [
+          {
+            "Key": "App",
+            "Value": "iconik-webhook-ingestion"
+          },
+          {
+            "Key": "gu:cdk:version",
+            "Value": "TEST"
+          },
+          {
+            "Key": "gu:repo",
+            "Value": "guardian/media-atom-maker"
+          },
+          {
+            "Key": "Stack",
+            "Value": "media-service"
+          },
+          {
+            "Key": "Stage",
+            "Value": "TEST"
+          }
+        ],
+        "VisibilityTimeout": 180
+      },
+      "UpdateReplacePolicy": "Delete",
+      "DeletionPolicy": "Delete"
+    },
+    "QueuePolicy25439813": {
+      "Type": "AWS::SQS::QueuePolicy",
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sqs:*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              },
+              "Effect": "Deny",
+              "Principal": {
+                "AWS": "*"
+              },
+              "Resource": {
+                "Fn::GetAtt": [
+                  "Queue4A7E3555",
+                  "Arn"
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "Queues": [
+          {
+            "Ref": "Queue4A7E3555"
+          }
+        ]
+      }
+    },
+    "ApiGatewaySqsRole67B8CB04": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "apigateway.amazonaws.com"
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "Tags": [
+          {
+            "Key": "App",
+            "Value": "iconik-webhook-ingestion"
+          },
+          {
+            "Key": "gu:cdk:version",
+            "Value": "TEST"
+          },
+          {
+            "Key": "gu:repo",
+            "Value": "guardian/media-atom-maker"
+          },
+          {
+            "Key": "Stack",
+            "Value": "media-service"
+          },
+          {
+            "Key": "Stage",
+            "Value": "TEST"
+          }
+        ]
+      }
+    },
+    "ApiGatewaySqsRoleDefaultPolicy66BD565E": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "sqs:SendMessage",
+                "sqs:GetQueueAttributes",
+                "sqs:GetQueueUrl"
+              ],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "Queue4A7E3555",
+                  "Arn"
+                ]
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "PolicyName": "ApiGatewaySqsRoleDefaultPolicy66BD565E",
+        "Roles": [
+          {
+            "Ref": "ApiGatewaySqsRole67B8CB04"
+          }
+        ]
+      }
+    },
+    "ApiF70053CD": {
+      "Type": "AWS::ApiGateway::RestApi",
+      "Properties": {
+        "ApiKeySourceType": "HEADER",
+        "Description": "Receives Iconik webhooks and enqueues them to SQS for media-atom-maker",
+        "EndpointConfiguration": {
+          "Types": [
+            "REGIONAL"
+          ]
+        },
+        "Name": "iconik-webhook-ingestion-TEST",
+        "Tags": [
+          {
+            "Key": "App",
+            "Value": "iconik-webhook-ingestion"
+          },
+          {
+            "Key": "gu:cdk:version",
+            "Value": "TEST"
+          },
+          {
+            "Key": "gu:repo",
+            "Value": "guardian/media-atom-maker"
+          },
+          {
+            "Key": "Stack",
+            "Value": "media-service"
+          },
+          {
+            "Key": "Stage",
+            "Value": "TEST"
+          }
+        ]
+      }
+    },
+    "ApiDeploymentB17BE62De6de2e17bc188c876e22fc6b9e9e7e43": {
+      "Type": "AWS::ApiGateway::Deployment",
+      "Properties": {
+        "Description": "Receives Iconik webhooks and enqueues them to SQS for media-atom-maker",
+        "RestApiId": {
+          "Ref": "ApiF70053CD"
+        }
+      },
+      "DependsOn": [
+        "ApiwebhookPOST79CC4E5A",
+        "Apiwebhook4ABDC71B"
+      ],
+      "Metadata": {
+        "aws:cdk:do-not-refactor": true
+      }
+    },
+    "ApiDeploymentStageTEST240BA5A4": {
+      "Type": "AWS::ApiGateway::Stage",
+      "Properties": {
+        "DeploymentId": {
+          "Ref": "ApiDeploymentB17BE62De6de2e17bc188c876e22fc6b9e9e7e43"
+        },
+        "MethodSettings": [
+          {
+            "DataTraceEnabled": false,
+            "HttpMethod": "*",
+            "ResourcePath": "/*",
+            "ThrottlingBurstLimit": 100,
+            "ThrottlingRateLimit": 50
+          }
+        ],
+        "RestApiId": {
+          "Ref": "ApiF70053CD"
+        },
+        "StageName": "TEST",
+        "Tags": [
+          {
+            "Key": "App",
+            "Value": "iconik-webhook-ingestion"
+          },
+          {
+            "Key": "gu:cdk:version",
+            "Value": "TEST"
+          },
+          {
+            "Key": "gu:repo",
+            "Value": "guardian/media-atom-maker"
+          },
+          {
+            "Key": "Stack",
+            "Value": "media-service"
+          },
+          {
+            "Key": "Stage",
+            "Value": "TEST"
+          }
+        ]
+      }
+    },
+    "Apiwebhook4ABDC71B": {
+      "Type": "AWS::ApiGateway::Resource",
+      "Properties": {
+        "ParentId": {
+          "Fn::GetAtt": [
+            "ApiF70053CD",
+            "RootResourceId"
+          ]
+        },
+        "PathPart": "webhook",
+        "RestApiId": {
+          "Ref": "ApiF70053CD"
+        }
+      }
+    },
+    "ApiwebhookPOST79CC4E5A": {
+      "Type": "AWS::ApiGateway::Method",
+      "Properties": {
+        "ApiKeyRequired": true,
+        "AuthorizationType": "NONE",
+        "HttpMethod": "POST",
+        "Integration": {
+          "Credentials": {
+            "Fn::GetAtt": [
+              "ApiGatewaySqsRole67B8CB04",
+              "Arn"
+            ]
+          },
+          "IntegrationHttpMethod": "POST",
+          "IntegrationResponses": [
+            {
+              "ResponseTemplates": {
+                "application/json": "{\\"requestId\\":\\"$context.requestId\\"}"
+              },
+              "StatusCode": "200"
+            },
+            {
+              "ResponseTemplates": {
+                "application/json": "{\\"error\\":\\"Failed to enqueue webhook\\"}"
+              },
+              "SelectionPattern": "[45]\\\\d{2}",
+              "StatusCode": "500"
+            }
+          ],
+          "PassthroughBehavior": "NEVER",
+          "RequestParameters": {
+            "integration.request.header.Content-Type": "'application/x-www-form-urlencoded'"
+          },
+          "RequestTemplates": {
+            "application/json": "Action=SendMessage&MessageBody=$util.urlEncode($input.body)&MessageAttribute.1.Name=apiGatewayRequestId&MessageAttribute.1.Value.DataType=String&MessageAttribute.1.Value.StringValue=$util.urlEncode($context.requestId)"
+          },
+          "Type": "AWS",
+          "Uri": {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition"
+                },
+                ":apigateway:",
+                {
+                  "Ref": "AWS::Region"
+                },
+                ":sqs:path/",
+                {
+                  "Ref": "AWS::AccountId"
+                },
+                "/",
+                {
+                  "Fn::GetAtt": [
+                    "Queue4A7E3555",
+                    "QueueName"
+                  ]
+                }
+              ]
+            ]
+          }
+        },
+        "MethodResponses": [
+          {
+            "StatusCode": "200"
+          },
+          {
+            "StatusCode": "500"
+          }
+        ],
+        "ResourceId": {
+          "Ref": "Apiwebhook4ABDC71B"
+        },
+        "RestApiId": {
+          "Ref": "ApiF70053CD"
+        }
+      }
+    },
+    "ApiApiKey8A01341B": {
+      "Type": "AWS::ApiGateway::ApiKey",
+      "Properties": {
+        "Description": "Sent by Iconik in the x-api-key header of webhook requests",
+        "Enabled": true,
+        "Name": "iconik-webhook-ingestion-TEST",
+        "StageKeys": [
+          {
+            "RestApiId": {
+              "Ref": "ApiF70053CD"
+            },
+            "StageName": {
+              "Ref": "ApiDeploymentStageTEST240BA5A4"
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "App",
+            "Value": "iconik-webhook-ingestion"
+          },
+          {
+            "Key": "gu:cdk:version",
+            "Value": "TEST"
+          },
+          {
+            "Key": "gu:repo",
+            "Value": "guardian/media-atom-maker"
+          },
+          {
+            "Key": "Stack",
+            "Value": "media-service"
+          },
+          {
+            "Key": "Stage",
+            "Value": "TEST"
+          }
+        ]
+      }
+    },
+    "ApiUsagePlanDBBE8AB1": {
+      "Type": "AWS::ApiGateway::UsagePlan",
+      "Properties": {
+        "ApiStages": [
+          {
+            "ApiId": {
+              "Ref": "ApiF70053CD"
+            },
+            "Stage": {
+              "Ref": "ApiDeploymentStageTEST240BA5A4"
+            },
+            "Throttle": {}
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "App",
+            "Value": "iconik-webhook-ingestion"
+          },
+          {
+            "Key": "gu:cdk:version",
+            "Value": "TEST"
+          },
+          {
+            "Key": "gu:repo",
+            "Value": "guardian/media-atom-maker"
+          },
+          {
+            "Key": "Stack",
+            "Value": "media-service"
+          },
+          {
+            "Key": "Stage",
+            "Value": "TEST"
+          }
+        ],
+        "Throttle": {
+          "BurstLimit": 100,
+          "RateLimit": 50
+        },
+        "UsagePlanName": "iconik-webhook-ingestion-TEST"
+      }
+    },
+    "ApiUsagePlanUsagePlanKeyResourceIconikWebhookIngestionApiApiKey48D74EF8EE9FAC36": {
+      "Type": "AWS::ApiGateway::UsagePlanKey",
+      "Properties": {
+        "KeyId": {
+          "Ref": "ApiApiKey8A01341B"
+        },
+        "KeyType": "API_KEY",
+        "UsagePlanId": {
+          "Ref": "ApiUsagePlanDBBE8AB1"
+        }
+      }
+    },
+    "LambdaServiceRoleA8ED4D3B": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition"
+                },
+                ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+              ]
+            ]
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "App",
+            "Value": "iconik-webhook-ingestion"
+          },
+          {
+            "Key": "gu:cdk:version",
+            "Value": "TEST"
+          },
+          {
+            "Key": "gu:repo",
+            "Value": "guardian/media-atom-maker"
+          },
+          {
+            "Key": "Stack",
+            "Value": "media-service"
+          },
+          {
+            "Key": "Stage",
+            "Value": "TEST"
+          }
+        ]
+      }
+    },
+    "LambdaServiceRoleDefaultPolicyDAE46E21": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "s3:GetObject*",
+                "s3:GetBucket*",
+                "s3:List*"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":s3:::",
+                      {
+                        "Ref": "bucketoverrideParameter"
+                      }
+                    ]
+                  ]
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":s3:::",
+                      {
+                        "Ref": "bucketoverrideParameter"
+                      },
+                      "/media-service/TEST/iconik-webhook-ingestion/iconik-webhook-ingestion.zip"
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "Action": "ssm:GetParametersByPath",
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:aws:ssm:",
+                    {
+                      "Ref": "AWS::Region"
+                    },
+                    ":",
+                    {
+                      "Ref": "AWS::AccountId"
+                    },
+                    ":parameter/TEST/media-service/iconik-webhook-ingestion"
+                  ]
+                ]
+              }
+            },
+            {
+              "Action": [
+                "ssm:GetParameters",
+                "ssm:GetParameter"
+              ],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:aws:ssm:",
+                    {
+                      "Ref": "AWS::Region"
+                    },
+                    ":",
+                    {
+                      "Ref": "AWS::AccountId"
+                    },
+                    ":parameter/TEST/media-service/iconik-webhook-ingestion/*"
+                  ]
+                ]
+              }
+            },
+            {
+              "Action": [
+                "sqs:ReceiveMessage",
+                "sqs:ChangeMessageVisibility",
+                "sqs:GetQueueUrl",
+                "sqs:DeleteMessage",
+                "sqs:GetQueueAttributes"
+              ],
+              "Effect": "Allow",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "Queue4A7E3555",
+                  "Arn"
+                ]
+              }
+            },
+            {
+              "Action": "secretsmanager:GetSecretValue",
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:aws:secretsmanager:",
+                      {
+                        "Ref": "AWS::Region"
+                      },
+                      ":",
+                      {
+                        "Ref": "AWS::AccountId"
+                      },
+                      ":secret:media-service/TEST/media-atom-maker/hostname-*"
+                    ]
+                  ]
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:aws:secretsmanager:",
+                      {
+                        "Ref": "AWS::Region"
+                      },
+                      ":",
+                      {
+                        "Ref": "AWS::AccountId"
+                      },
+                      ":secret:media-service/TEST/media-atom-maker/hmac-secret-*"
+                    ]
+                  ]
+                }
+              ]
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "PolicyName": "LambdaServiceRoleDefaultPolicyDAE46E21",
+        "Roles": [
+          {
+            "Ref": "LambdaServiceRoleA8ED4D3B"
+          }
+        ]
+      }
+    },
+    "LambdaD247545B": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "Code": {
+          "S3Bucket": {
+            "Ref": "bucketoverrideParameter"
+          },
+          "S3Key": "media-service/TEST/iconik-webhook-ingestion/iconik-webhook-ingestion.zip"
+        },
+        "Environment": {
+          "Variables": {
+            "STACK": "media-service",
+            "STAGE": "TEST",
+            "APP": "iconik-webhook-ingestion"
+          }
+        },
+        "FunctionName": "iconik-webhook-ingestion-TEST",
+        "Handler": "index.handler",
+        "LoggingConfig": {
+          "LogFormat": "JSON"
+        },
+        "MemorySize": 512,
+        "Role": {
+          "Fn::GetAtt": [
+            "LambdaServiceRoleA8ED4D3B",
+            "Arn"
+          ]
+        },
+        "Runtime": "nodejs22.x",
+        "Tags": [
+          {
+            "Key": "App",
+            "Value": "iconik-webhook-ingestion"
+          },
+          {
+            "Key": "gu:cdk:version",
+            "Value": "TEST"
+          },
+          {
+            "Key": "gu:repo",
+            "Value": "guardian/media-atom-maker"
+          },
+          {
+            "Key": "Stack",
+            "Value": "media-service"
+          },
+          {
+            "Key": "Stage",
+            "Value": "TEST"
+          }
+        ],
+        "Timeout": 30
+      },
+      "DependsOn": [
+        "LambdaServiceRoleDefaultPolicyDAE46E21",
+        "LambdaServiceRoleA8ED4D3B"
+      ]
+    },
+    "LambdaSqsEventSourceIconikWebhookIngestionQueue66E5A14E86A4E9C1": {
+      "Type": "AWS::Lambda::EventSourceMapping",
+      "Properties": {
+        "BatchSize": 10,
+        "EventSourceArn": {
+          "Fn::GetAtt": [
+            "Queue4A7E3555",
+            "Arn"
+          ]
+        },
+        "FunctionName": {
+          "Ref": "LambdaD247545B"
+        },
+        "FunctionResponseTypes": [
+          "ReportBatchItemFailures"
+        ],
+        "ScalingConfig": {
+          "MaximumConcurrency": 5
+        },
+        "Tags": [
+          {
+            "Key": "App",
+            "Value": "iconik-webhook-ingestion"
+          },
+          {
+            "Key": "gu:cdk:version",
+            "Value": "TEST"
+          },
+          {
+            "Key": "gu:repo",
+            "Value": "guardian/media-atom-maker"
+          },
+          {
+            "Key": "Stack",
+            "Value": "media-service"
+          },
+          {
+            "Key": "Stage",
+            "Value": "TEST"
+          }
+        ]
+      }
+    },
+    "AlertTopic2720D535": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "DisplayName": "iconik-webhook-ingestion alerts (TEST)",
+        "Tags": [
+          {
+            "Key": "App",
+            "Value": "iconik-webhook-ingestion"
+          },
+          {
+            "Key": "gu:cdk:version",
+            "Value": "TEST"
+          },
+          {
+            "Key": "gu:repo",
+            "Value": "guardian/media-atom-maker"
+          },
+          {
+            "Key": "Stack",
+            "Value": "media-service"
+          },
+          {
+            "Key": "Stage",
+            "Value": "TEST"
+          }
+        ]
+      }
+    },
+    "DeadLetterQueueAlarm48D9D867": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "ActionsEnabled": false,
+        "AlarmActions": [
+          {
+            "Ref": "AlertTopic2720D535"
+          }
+        ],
+        "AlarmDescription": {
+          "Fn::Join": [
+            "",
+            [
+              "Iconik webhooks failed to be delivered to media-atom-maker and are in ",
+              {
+                "Fn::GetAtt": [
+                  "DeadLetterQueue9F481546",
+                  "QueueName"
+                ]
+              }
+            ]
+          ]
+        },
+        "AlarmName": "iconik-webhook-ingestion-dlq-not-empty-TEST",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "Dimensions": [
+          {
+            "Name": "QueueName",
+            "Value": {
+              "Fn::GetAtt": [
+                "DeadLetterQueue9F481546",
+                "QueueName"
+              ]
+            }
+          }
+        ],
+        "EvaluationPeriods": 1,
+        "MetricName": "ApproximateNumberOfMessagesVisible",
+        "Namespace": "AWS/SQS",
+        "Period": 300,
+        "Statistic": "Maximum",
+        "Tags": [
+          {
+            "Key": "App",
+            "Value": "iconik-webhook-ingestion"
+          },
+          {
+            "Key": "gu:cdk:version",
+            "Value": "TEST"
+          },
+          {
+            "Key": "gu:repo",
+            "Value": "guardian/media-atom-maker"
+          },
+          {
+            "Key": "Stack",
+            "Value": "media-service"
+          },
+          {
+            "Key": "Stage",
+            "Value": "TEST"
+          }
+        ],
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching"
+      }
+    }
+  },
+  "Outputs": {
+    "ApiEndpoint4F160690": {
+      "Value": {
+        "Fn::Join": [
+          "",
+          [
+            "https://",
+            {
+              "Ref": "ApiF70053CD"
+            },
+            ".execute-api.",
+            {
+              "Ref": "AWS::Region"
+            },
+            ".",
+            {
+              "Ref": "AWS::URLSuffix"
+            },
+            "/",
+            {
+              "Ref": "ApiDeploymentStageTEST240BA5A4"
+            },
+            "/"
+          ]
+        ]
+      }
+    },
+    "WebhookUrl": {
+      "Description": "URL to configure as the Iconik webhook target",
+      "Value": {
+        "Fn::Join": [
+          "",
+          [
+            "https://",
+            {
+              "Ref": "ApiF70053CD"
+            },
+            ".execute-api.",
+            {
+              "Ref": "AWS::Region"
+            },
+            ".",
+            {
+              "Ref": "AWS::URLSuffix"
+            },
+            "/",
+            {
+              "Ref": "ApiDeploymentStageTEST240BA5A4"
+            },
+            "/webhook"
+          ]
+        ]
+      }
+    },
+    "ApiKeyId": {
+      "Description": "Retrieve the value with: aws apigateway get-api-key --include-value --api-key <id>",
+      "Value": {
+        "Ref": "ApiApiKey8A01341B"
+      }
+    }
+  },
+  "Parameters": {
+    "bucketoverrideParameter": {
+      "Type": "AWS::SSM::Parameter::Value<String>",
+      "Default": "/media-atom-maker/artifact.bucket"
+    }
+  }
+}
+`;
