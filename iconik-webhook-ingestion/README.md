@@ -9,10 +9,15 @@ attribute, which the Lambda uses to pick the MAM endpoint:
 | `POST /webhook`       | `test`          | `POST /api/iconik/webhook`                     |
 | `POST /asset/create`  | `asset/create`  | `POST /api/iconik/assets/<data.asset_id>/atom` |
 | `POST /asset/publish` | `asset/publish` | None: logged by the Lambda, not forwarded      |
+| `POST /file/update`   | `file/update`   | `POST /api/iconik/webhook`                     |
 
 Messages without the attribute are treated as `test`. Messages with an unknown
 `webhookType`, or an `asset/create` payload without a valid `data.asset_id`,
 are logged and discarded.
+
+`file/update` is for an Iconik webhook on the `files` realm (create and update
+operations). For now it goes to the logging endpoint so we can check the
+payloads before MAM uses them to upload files.
 
 It reads the hostname and
 HMAC secret from Secrets Manager at
