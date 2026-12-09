@@ -8,10 +8,11 @@ attribute, which the Lambda uses to pick the MAM endpoint:
 | -------------------- | -------------- | ------------------------------------------------- |
 | `POST /webhook`      | `test`         | `POST /api/iconik/webhook`                        |
 | `POST /asset/create` | `asset/create` | `POST /api/iconik/assets/<data.asset_id>/atom`    |
+| `POST /asset/publish` | `asset/publish` | `POST /api/iconik/assets/<data.asset_id>/publish` |
 
 Messages without the attribute are treated as `test`. Messages with an unknown
-`webhookType`, or an `asset/create` payload without a valid `data.asset_id`, are
-logged and discarded.
+`webhookType`, or an `asset/create` or `asset/publish` payload without a valid
+`data.asset_id`, are logged and discarded.
 
 It reads the hostname and
 HMAC secret from Secrets Manager at
@@ -49,6 +50,6 @@ publishes it to Riff-Raff with the CDK templates.
 
 The Riff-Raff deployment uploads the zip, deploys the CODE or PROD
 CloudFormation stack, then updates the Lambda code. After deployment, configure
-Iconik using the stack's `WebhookUrl` and `AssetCreateWebhookUrl` outputs and retrieve the API key value
+Iconik using the stack's `WebhookUrl`, `AssetCreateWebhookUrl` and `AssetPublishWebhookUrl` outputs and retrieve the API key value
 using the `ApiKeyId` output. The dead-letter queue alarm's SNS topic needs a
 subscription before it can notify anyone.

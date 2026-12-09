@@ -125,10 +125,13 @@ export class IconikWebhookIngestion extends GuStack {
 			.addResource('webhook')
 			.addMethod('POST', sqsIntegration('test'), methodOptions);
 
-		api.root
-			.addResource('asset')
+		const asset = api.root.addResource('asset');
+		asset
 			.addResource('create')
 			.addMethod('POST', sqsIntegration('asset/create'), methodOptions);
+		asset
+			.addResource('publish')
+			.addMethod('POST', sqsIntegration('asset/publish'), methodOptions);
 
 		const apiKey = api.addApiKey('ApiKey', {
 			apiKeyName: `${app}-${stage}`,
@@ -198,6 +201,11 @@ export class IconikWebhookIngestion extends GuStack {
 		new CfnOutput(this, 'AssetCreateWebhookUrl', {
 			value: api.urlForPath('/asset/create'),
 			description: 'URL to configure as the Iconik asset create webhook target',
+		});
+
+		new CfnOutput(this, 'AssetPublishWebhookUrl', {
+			value: api.urlForPath('/asset/publish'),
+			description: 'URL to configure as the Iconik asset publish webhook target',
 		});
 
 		new CfnOutput(this, 'ApiKeyId', {

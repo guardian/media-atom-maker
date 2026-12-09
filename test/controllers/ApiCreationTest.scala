@@ -629,4 +629,48 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
 
       status(route(app.application, webhook).get) shouldBe BAD_REQUEST
   }
+
+  "POST /api/iconik/assets/:id/publish" should "accept and log JSON with a valid HMAC" in withApp {
+    app =>
+      val logger = app.iconik.log.asInstanceOf[Logger]
+      val appender = new ListAppender[ILoggingEvent]()
+      appender.start()
+      logger.addAppender(appender)
+      try {
+        val path = "/api/iconik/assets/asset-123/publish"
+        val event = Json.obj(
+          "event_type" -> "assets",
+          "operation" -> "publish",
+          "data" -> Json.obj("asset_id" -> "asset-123")
+        )
+        val webhook = FakeRequest(POST, path)
+          .withBody[JsValue](event)
+          .withHeaders(hmacHeaders(path = path): _*)
+
+        status(route(app.application, webhook).get) shouldBe OK
+        appender.list.asScala.map(_.getFormattedMessage) should contain(
+          s"Received Iconik asset publish webhook for asset asset-123: ${Json.stringify(event)}"
+        )
+        verifyZeroInteractions(app.preview, app.previewPublisher)
+      } finally {
+        logger.detachAppender(appender)
+        appender.stop()
+      }
+  }
+
+  it should "reject missing credentials" in withApp { app =>
+    val webhook = FakeRequest(POST, "/api/iconik/assets/asset-123/publish")
+      .withBody[JsValue](Json.obj("data" -> Json.obj()))
+    status(route(app.application, webhook).get) shouldBe UNAUTHORIZED
+  }
+
+  it should "reject a non-JSON body after valid authentication" in withApp {
+    app =>
+      val path = "/api/iconik/assets/asset-123/publish"
+      val webhook = FakeRequest(POST, path)
+        .withTextBody("not json")
+        .withHeaders(hmacHeaders(path = path): _*)
+
+      status(route(app.application, webhook).get) shouldBe BAD_REQUEST
+  }
 }
