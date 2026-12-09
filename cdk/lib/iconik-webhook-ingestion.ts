@@ -58,44 +58,49 @@ export class IconikWebhookIngestion extends GuStack {
 		});
 		queue.grantSendMessages(apiGatewaySqsRole);
 
-		const sqsIntegration = new AwsIntegration({
-			service: 'sqs',
-			path: `${Aws.ACCOUNT_ID}/${queue.queueName}`,
-			integrationHttpMethod: 'POST',
-			options: {
-				credentialsRole: apiGatewaySqsRole,
-				// reject content types without a request template rather than forwarding them unmodified to SQS
-				passthroughBehavior: PassthroughBehavior.NEVER,
-				requestParameters: {
-					'integration.request.header.Content-Type':
-						"'application/x-www-form-urlencoded'",
-				},
-				requestTemplates: {
-					'application/json': [
-						'Action=SendMessage',
-						'MessageBody=$util.urlEncode($input.body)',
-						'MessageAttribute.1.Name=apiGatewayRequestId',
-						'MessageAttribute.1.Value.DataType=String',
-						'MessageAttribute.1.Value.StringValue=$util.urlEncode($context.requestId)',
-					].join('&'),
-				},
-				integrationResponses: [
-					{
-						statusCode: '200',
-						responseTemplates: {
-							'application/json': '{"requestId":"$context.requestId"}',
-						},
+		// webhookType is sent as an SQS message attribute so the lambda can route each message to the right MAM endpoint
+		const sqsIntegration = (webhookType: string) =>
+			new AwsIntegration({
+				service: 'sqs',
+				path: `${Aws.ACCOUNT_ID}/${queue.queueName}`,
+				integrationHttpMethod: 'POST',
+				options: {
+					credentialsRole: apiGatewaySqsRole,
+					// reject content types without a request template rather than forwarding them unmodified to SQS
+					passthroughBehavior: PassthroughBehavior.NEVER,
+					requestParameters: {
+						'integration.request.header.Content-Type':
+							"'application/x-www-form-urlencoded'",
 					},
-					{
-						statusCode: '500',
-						selectionPattern: '[45]\\d{2}',
-						responseTemplates: {
-							'application/json': '{"error":"Failed to enqueue webhook"}',
-						},
+					requestTemplates: {
+						'application/json': [
+							'Action=SendMessage',
+							'MessageBody=$util.urlEncode($input.body)',
+							'MessageAttribute.1.Name=apiGatewayRequestId',
+							'MessageAttribute.1.Value.DataType=String',
+							'MessageAttribute.1.Value.StringValue=$util.urlEncode($context.requestId)',
+							'MessageAttribute.2.Name=webhookType',
+							'MessageAttribute.2.Value.DataType=String',
+							`MessageAttribute.2.Value.StringValue=${encodeURIComponent(webhookType)}`,
+						].join('&'),
 					},
-				],
-			},
-		});
+					integrationResponses: [
+						{
+							statusCode: '200',
+							responseTemplates: {
+								'application/json': '{"requestId":"$context.requestId"}',
+							},
+						},
+						{
+							statusCode: '500',
+							selectionPattern: '[45]\\d{2}',
+							responseTemplates: {
+								'application/json': '{"error":"Failed to enqueue webhook"}',
+							},
+						},
+					],
+				},
+			});
 
 		const api = new RestApi(this, 'Api', {
 			restApiName: `${app}-${stage}`,
@@ -111,10 +116,22 @@ export class IconikWebhookIngestion extends GuStack {
 			},
 		});
 
-		api.root.addResource('webhook').addMethod('POST', sqsIntegration, {
+		const methodOptions = {
 			apiKeyRequired: true,
 			methodResponses: [{ statusCode: '200' }, { statusCode: '500' }],
-		});
+		};
+
+		api.root
+			.addResource('webhook')
+			.addMethod('POST', sqsIntegration('test'), methodOptions);
+
+		const asset = api.root.addResource('asset');
+		asset
+			.addResource('create')
+			.addMethod('POST', sqsIntegration('asset/create'), methodOptions);
+		asset
+			.addResource('publish')
+			.addMethod('POST', sqsIntegration('asset/publish'), methodOptions);
 
 		const apiKey = api.addApiKey('ApiKey', {
 			apiKeyName: `${app}-${stage}`,
@@ -178,7 +195,17 @@ export class IconikWebhookIngestion extends GuStack {
 
 		new CfnOutput(this, 'WebhookUrl', {
 			value: api.urlForPath('/webhook'),
-			description: 'URL to configure as the Iconik webhook target',
+			description: 'URL to configure as the Iconik test webhook target',
+		});
+
+		new CfnOutput(this, 'AssetCreateWebhookUrl', {
+			value: api.urlForPath('/asset/create'),
+			description: 'URL to configure as the Iconik asset create webhook target',
+		});
+
+		new CfnOutput(this, 'AssetPublishWebhookUrl', {
+			value: api.urlForPath('/asset/publish'),
+			description: 'URL to configure as the Iconik asset publish webhook target',
 		});
 
 		new CfnOutput(this, 'ApiKeyId', {
