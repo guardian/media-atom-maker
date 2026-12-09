@@ -917,52 +917,6 @@ exports[`The IconikWebhookIngestion stack > matches the snapshot 1`] = `
         ]
       }
     },
-    "AssetAtomsTable8815903E": {
-      "Type": "AWS::DynamoDB::Table",
-      "Properties": {
-        "AttributeDefinitions": [
-          {
-            "AttributeName": "assetId",
-            "AttributeType": "S"
-          }
-        ],
-        "BillingMode": "PAY_PER_REQUEST",
-        "KeySchema": [
-          {
-            "AttributeName": "assetId",
-            "KeyType": "HASH"
-          }
-        ],
-        "PointInTimeRecoverySpecification": {
-          "PointInTimeRecoveryEnabled": true
-        },
-        "TableName": "media-atom-maker-TEST-iconik-asset-atoms-table",
-        "Tags": [
-          {
-            "Key": "App",
-            "Value": "iconik-webhook-ingestion"
-          },
-          {
-            "Key": "gu:cdk:version",
-            "Value": "TEST"
-          },
-          {
-            "Key": "gu:repo",
-            "Value": "guardian/media-atom-maker"
-          },
-          {
-            "Key": "Stack",
-            "Value": "media-service"
-          },
-          {
-            "Key": "Stage",
-            "Value": "TEST"
-          }
-        ]
-      },
-      "UpdateReplacePolicy": "Delete",
-      "DeletionPolicy": "Delete"
-    },
     "AlertTopic2720D535": {
       "Type": "AWS::SNS::Topic",
       "Properties": {
