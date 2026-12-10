@@ -2,7 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Tab, TabPanel } from 'react-tabs';
 import Icon from '../../../components/Icon';
-import { getIconikItemById, IconikItemType } from '../../../services/IconikApi';
+import {
+  getIconikAsset,
+  getIconikItemById,
+  IconikAssetLink,
+  IconikItemType
+} from '../../../services/IconikApi';
 import { Video } from '../../../services/VideosApi';
 import { RootState } from '../../../util/setupStore';
 
@@ -17,9 +22,40 @@ export const IconikTab = ({ disabled, ...rest }: { disabled: boolean }) => {
 IconikTab.tabsRole = Tab.tabsRole;
 
 export const IconikTabPanel = ({ video, ...rest }: { video: Video }) => {
+  const [assetLink, setAssetLink] = useState<IconikAssetLink | undefined>();
+
+  useEffect(() => {
+    setAssetLink(undefined);
+    let cancelled = false;
+    // A failure just means there's no linked asset (or it can't be found yet)
+    getIconikAsset(video.id)
+      .then(link => !cancelled && setAssetLink(link))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [video.id]);
+
   return (
     <TabPanel {...rest}>
       <div className="form__group">
+        {assetLink && (
+          <div>
+            <header className="video__detailbox__header">Iconik asset</header>
+            <div className="form__section">
+              <a
+                className="button inline-block"
+                target="_blank"
+                rel="noopener noreferrer"
+                href={assetLink.url}
+              >
+                <Icon icon="open_in_new" className="icon__edit">
+                  Open asset in Iconik
+                </Icon>
+              </a>
+            </div>
+          </div>
+        )}
         {video.iconikData && (
           <div>
             <header className="video__detailbox__header">Iconik</header>
@@ -54,7 +90,7 @@ export const IconikTabPanel = ({ video, ...rest }: { video: Video }) => {
             </div>
           </div>
         )}
-        {!video.iconikData && (
+        {!video.iconikData && !assetLink && (
           <p>
             No Iconik data associated with this video yet. Associations can be
             added in the &quot;upload&quot; view.

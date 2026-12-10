@@ -10,6 +10,7 @@ import com.gu.media.iconik.{
   IconikFile,
   IconikPublication,
   IconikPublicationClient,
+  IconikRequestFailure,
   IconikSyncService,
   IconikUpsertRequest,
   SyncCascadeBlocked,
@@ -184,14 +185,17 @@ class IconikController(
     APIHMACAuthAction.async { implicit req =>
       withAsset(assetId) { asset =>
         withAtom(asset, req.user) { (mapping, _) =>
-          Future.successful(
-            Ok(
-              Json.obj(
-                "assetId" -> mapping.assetId,
-                "atomId" -> mapping.atomId
+          linkAtomInIconik(asset, mapping.atomId).map {
+            case Left(_) =>
+              BadGateway(errorJson("Failed to link the atom in Iconik"))
+            case Right(_) =>
+              Ok(
+                Json.obj(
+                  "assetId" -> mapping.assetId,
+                  "atomId" -> mapping.atomId
+                )
               )
-            )
-          )
+          }
         }
       }
     }
@@ -214,6 +218,9 @@ class IconikController(
 
           case Some(file) =>
             withAtom(asset, req.user) { (mapping, atom) =>
+              // Best effort: the create webhook retries linking, so a failure
+              // here shouldn't block the upload
+              linkAtomInIconik(asset, mapping.atomId)
               stores.iconikAssetAtomStore
                 .claimFileUpload(assetId, file.id) match {
                 case Left(error) =>
@@ -407,6 +414,60 @@ class IconikController(
           )
       }
     }
+
+  def getAtomIconikAsset(atomId: String): Action[AnyContent] =
+    APIAuthAction {
+      stores.iconikAssetAtomStore.getByAtomId(atomId) match {
+        case Left(error) =>
+          log.error(
+            s"dynamo failure getting iconik asset of atom $atomId: ${DynamoReadError
+                .describe(error)}"
+          )
+          ServiceUnavailable(errorJson("Failed to access DynamoDB"))
+
+        case Right(None) =>
+          NotFound(errorJson(s"Atom $atomId has no Iconik asset"))
+
+        case Right(Some(mapping)) =>
+          Ok(
+            Json.obj(
+              "assetId" -> mapping.assetId,
+              "url" -> s"https://app.iconik.io/asset/${mapping.assetId}"
+            )
+          )
+      }
+    }
+
+  private lazy val mamHost = config.getString("host")
+
+  // Points the Iconik asset at its atom. Skipped when it already does, which
+  // also stops the update webhooks this triggers from writing again.
+  private def linkAtomInIconik(
+      asset: IconikAsset,
+      atomId: String
+  ): Future[Either[IconikRequestFailure, Unit]] =
+    if (asset.externalId.contains(atomId)) Future.successful(Right(()))
+    else
+      iconikAssetClient
+        .setExternalReference(
+          asset.id,
+          atomId,
+          s"https://$mamHost/videos/$atomId",
+          iconikCredentials
+        )
+        .map { result =>
+          result.fold(
+            failure => {
+              val message =
+                s"failed to link atom $atomId in iconik asset ${asset.id}"
+              failure.cause.fold(log.error(s"$message: ${failure.message}"))(
+                log.error(message, _)
+              )
+            },
+            _ => log.info(s"Linked atom $atomId in iconik asset ${asset.id}")
+          )
+          result
+        }
 
   private def errorJson(message: String) = Json.obj("error" -> message)
 

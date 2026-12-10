@@ -8,11 +8,12 @@ import com.gu.media.iconik.{
   IconikFile,
   IconikRequestFailure
 }
+import org.mockito.ArgumentMatchers.{any, eq => eqTo}
 import org.mockito.MockitoSugar.{mock, when}
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
-import play.api.libs.json.Json
-import play.api.libs.ws.{WSClient, WSRequest, WSResponse}
+import play.api.libs.json.{JsObject, Json}
+import play.api.libs.ws.{BodyWritable, WSClient, WSRequest, WSResponse}
 
 import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.concurrent.duration._
@@ -101,6 +102,8 @@ class IconikApiClientTest extends AnyFlatSpec with Matchers {
           Json.obj(
             "id" -> "asset-1",
             "title" -> "clip.mp4",
+            "external_id" -> "atom-1",
+            "external_link" -> "https://mam.example.test/videos/atom-1",
             "in_collections" -> Json.arr("c1", "c2"),
             "files" -> Json.arr(
               Json.obj(
@@ -132,10 +135,48 @@ class IconikApiClientTest extends AnyFlatSpec with Matchers {
                 Some("Multimedia Production/Team"),
                 Some("CLOSED")
               )
-            )
+            ),
+            externalId = Some("atom-1"),
+            externalLink = Some("https://mam.example.test/videos/atom-1")
           )
         )
       )
+  }
+
+  it should "set an asset's external reference with a PATCH" in {
+    val wsClient = mock[WSClient]
+    val request = mock[WSRequest]
+    val response = mock[WSResponse]
+    val credentials = IconikCredentials("test-app", "test-token")
+    val body = Json.obj(
+      "external_id" -> "atom-1",
+      "external_link" -> "https://mam.example.test/videos/atom-1"
+    )
+
+    when(wsClient.url("https://app.iconik.io/API/assets/v1/assets/asset-1/"))
+      .thenReturn(request)
+    when(
+      request.addHttpHeaders(
+        "App-ID" -> credentials.appId,
+        "Auth-Token" -> credentials.token,
+        "Accept" -> "application/json"
+      )
+    ).thenReturn(request)
+    when(request.patch(eqTo(body))(any[BodyWritable[JsObject]]))
+      .thenReturn(Future.successful(response))
+    when(response.status).thenReturn(200)
+
+    val client = new IconikApiClient(wsClient)
+
+    Await.result(
+      client.setExternalReference(
+        "asset-1",
+        "atom-1",
+        "https://mam.example.test/videos/atom-1",
+        credentials
+      ),
+      5.seconds
+    ) shouldBe Right(())
   }
 
   it should "get a file download URL from the files API" in {
