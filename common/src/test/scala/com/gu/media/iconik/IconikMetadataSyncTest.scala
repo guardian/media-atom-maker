@@ -8,9 +8,8 @@ import play.api.libs.json.Json
 class IconikMetadataSyncTest extends AnyFunSuite with Matchers {
   private val asset = IconikAsset(
     "asset-1",
-    "clip.mp4",
-    durationMillis = Some(40500L),
-    zypeTitle = Some("Editorial title")
+    "Renamed in Iconik",
+    durationMillis = Some(40500L)
   )
   private val atom =
     emptyAppMediaAtom.copy(id = "atom-1", title = "clip.mp4", duration = None)
@@ -23,7 +22,7 @@ class IconikMetadataSyncTest extends AnyFunSuite with Matchers {
 
   test("fills in the title and duration in seconds") {
     val updated = IconikMetadataSync.changes(asset, atom, mapping)
-    updated.map(_.title) shouldBe Some("Editorial title")
+    updated.map(_.title) shouldBe Some("Renamed in Iconik")
     updated.flatMap(_.duration) shouldBe Some(40L)
   }
 
@@ -40,26 +39,25 @@ class IconikMetadataSyncTest extends AnyFunSuite with Matchers {
   }
 
   test("returns None when nothing has changed") {
-    val synced = atom.copy(title = "Editorial title", duration = Some(40L))
+    val synced = atom.copy(title = "Renamed in Iconik", duration = Some(40L))
     IconikMetadataSync.changes(
       asset,
       synced,
-      mapping.copy(syncedTitle = Some("Editorial title"))
+      mapping.copy(syncedTitle = Some("Renamed in Iconik"))
     ) shouldBe None
   }
 
-  test("treats the asset title as synced for mappings without a title") {
+  test("replaces a title that was previously synced from zype_title") {
     IconikMetadataSync
-      .changes(asset, atom, mapping.copy(syncedTitle = None))
-      .map(_.title) shouldBe Some("Editorial title")
+      .changes(
+        asset,
+        atom.copy(title = "Editorial title"),
+        mapping.copy(syncedTitle = Some("Editorial title"))
+      )
+      .map(_.title) shouldBe Some("Renamed in Iconik")
   }
 
-  test("falls back to the asset title when there is no editorial title") {
-    asset.copy(zypeTitle = Some("  ")).atomTitle shouldBe "clip.mp4"
-    asset.copy(zypeTitle = None).atomTitle shouldBe "clip.mp4"
-  }
-
-  test("reads duration and editorial title from the asset") {
+  test("reads the duration from the asset and ignores zype_title") {
     Json
       .obj(
         "id" -> "asset-1",
@@ -73,18 +71,16 @@ class IconikMetadataSyncTest extends AnyFunSuite with Matchers {
       .as[IconikAsset] shouldBe IconikAsset(
       "asset-1",
       "clip.mp4",
-      durationMillis = Some(40000L),
-      zypeTitle = Some("Editorial title")
+      durationMillis = Some(40000L)
     )
   }
 
-  test("tolerates missing or empty metadata") {
+  test("tolerates a missing duration") {
     Json
       .obj(
         "id" -> "asset-1",
         "title" -> "clip.mp4",
-        "duration_milliseconds" -> Json.toJson(None: Option[Long]),
-        "metadata" -> Json.obj("zype_title" -> Json.arr())
+        "duration_milliseconds" -> Json.toJson(None: Option[Long])
       )
       .as[IconikAsset] shouldBe IconikAsset("asset-1", "clip.mp4")
   }

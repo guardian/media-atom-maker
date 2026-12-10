@@ -1153,13 +1153,9 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     ) shouldBe NOT_FOUND
   }
 
-  it should "create the atom with the editorial title recorded on the mapping" in withApp {
+  it should "create the atom with the asset title recorded on the mapping" in withApp {
     app =>
-      val asset = IconikAsset(
-        "asset-123",
-        "clip.mp4",
-        zypeTitle = Some("Editorial title")
-      )
+      val asset = IconikAsset("asset-123", "Editorial title")
       val mapping = givenCreatableAsset(app, asset)
       when(
         app.iconikAssetAtomStore
@@ -1216,10 +1212,9 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
 
   private val metadataAsset = IconikAsset(
     "asset-123",
-    "clip.mp4",
+    "Editorial title",
     externalId = Some("atom-1"),
-    durationMillis = Some(40000L),
-    zypeTitle = Some("Editorial title")
+    durationMillis = Some(40000L)
   )
   private val existingAtom = TestHelpers.emptyAppMediaAtom.copy(
     id = "atom-1",

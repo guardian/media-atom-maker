@@ -30,10 +30,11 @@ Whenever MAM creates or finds the atom for an asset (`asset/create` and
 this fails, `asset/create` returns 502 so the message is retried, while
 `file/update` carries on with the upload.
 
-`asset/update` is for an Iconik webhook on assets with the `metadata` realm
-(update operation). For `asset/update` and `asset/publish`, the asset ID is
+`asset/update` is for an Iconik webhook on assets with the `entity` and
+`metadata` realms (update operation). Renaming an asset is an `entity` update,
+so without that realm title changes never reach MAM. For `asset/update` and `asset/publish`, the asset ID is
 taken from `data.asset_id`, falling back to the top-level `object_id`. MAM fetches the asset and fills in the atom's title
-(from `zype_title`, falling back to the asset title) and duration. It only
+(from the asset title) and duration. It only
 replaces the title if it hasn't been edited in MAM since it was last set from
 Iconik, and only sets the duration if the atom has none. If nothing changes,
 MAM does not write to the atom.

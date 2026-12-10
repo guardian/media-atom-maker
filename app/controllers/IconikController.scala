@@ -370,7 +370,7 @@ class IconikController(
       f: (IconikAssetAtom, MediaAtom) => Future[Result]
   ): Future[Result] =
     stores.iconikAssetAtomStore
-      .getOrClaim(asset.id, randomUUID().toString, asset.atomTitle) match {
+      .getOrClaim(asset.id, randomUUID().toString, asset.title) match {
       case Left(error) =>
         log.error(
           s"dynamo failure mapping iconik asset ${asset.id} to an atom: ${DynamoReadError

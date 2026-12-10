@@ -123,21 +123,10 @@ case class IconikAsset(
     files: List[IconikFile] = Nil,
     externalId: Option[String] = None,
     externalLink: Option[String] = None,
-    durationMillis: Option[Long] = None,
-    zypeTitle: Option[String] = None
-) {
-
-  /** The editorial title if one has been entered, otherwise the asset title,
-    * which is usually the filename
-    */
-  def atomTitle: String = zypeTitle.filter(_.trim.nonEmpty).getOrElse(title)
-}
+    durationMillis: Option[Long] = None
+)
 
 object IconikAsset {
-  // Metadata values are lists, e.g. "zype_title": ["My title"]
-  private def firstString(values: Option[List[JsValue]]): Option[String] =
-    values.getOrElse(Nil).collectFirst { case JsString(value) => value }
-
   implicit val reads: Reads[IconikAsset] = Reads { json =>
     for {
       id <- (json \ "id").validate[String]
@@ -148,17 +137,13 @@ object IconikAsset {
       externalId <- (json \ "external_id").validateOpt[String]
       externalLink <- (json \ "external_link").validateOpt[String]
       durationMillis <- (json \ "duration_milliseconds").validateOpt[Long]
-      zypeTitle <- (json \ "metadata" \ "zype_title")
-        .validateOpt[List[JsValue]]
-        .map(firstString)
     } yield IconikAsset(
       id,
       title,
       files,
       externalId,
       externalLink,
-      durationMillis,
-      zypeTitle
+      durationMillis
     )
   }
 }

@@ -17,7 +17,7 @@ object IconikMetadataSync {
     // title
     val lastSyncedTitle = mapping.syncedTitle.getOrElse(asset.title)
     val title =
-      if (atom.title == lastSyncedTitle) asset.atomTitle else atom.title
+      if (atom.title == lastSyncedTitle) asset.title else atom.title
     val duration =
       atom.duration.orElse(asset.durationMillis.map(_ / 1000))
 
