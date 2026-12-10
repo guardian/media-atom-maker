@@ -6,6 +6,7 @@ import com.gu.atom.reindex._
 import com.gu.contentatom.thrift.Atom
 import com.gu.media.aws.SNSAccess
 import com.gu.media.iconik.{
+  IconikAssetAtomStore,
   IconikCommission,
   IconikDynamoStore,
   IconikDynamoStoreWithParentIndex,
@@ -120,6 +121,9 @@ class DataStores(aws: AWSConfig with SNSAccess, capi: CapiAccess) {
     iconikCommissionStore,
     iconikWorkingGroupStore
   )
+
+  val iconikAssetAtomStore =
+    new IconikAssetAtomStore(aws, aws.iconikAssetAtomTableName)
 
   val atomListStore = AtomListStore(aws.stage, capi, preview)
 

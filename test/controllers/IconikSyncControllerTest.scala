@@ -7,6 +7,10 @@ import com.gu.media.iconik.{
   AtomIconikRef,
   DynamoFailure,
   DynamoIconikAtomStore,
+  IconikAssetClient,
+  IconikPublicationClient,
+  IconikCredentials,
+  IconikFileClient,
   IconikRequestFailure,
   IconikSyncChange,
   IconikSyncResult,
@@ -51,7 +55,7 @@ import software.amazon.awssdk.services.dynamodb.model.{
   TransactWriteItemsResponse,
   TransactionCanceledException
 }
-import util.AWSConfig
+import util.{AWSConfig, IconikFileUploader}
 
 import java.security.KeyPairGenerator
 import java.time.{Clock, Instant, ZoneOffset}
@@ -115,6 +119,11 @@ class IconikSyncControllerTest extends AnyFlatSpec with Matchers {
       authActions,
       stores,
       service,
+      mock[IconikAssetClient],
+      mock[IconikPublicationClient],
+      mock[IconikFileClient],
+      IconikCredentials("test-app-id", "test-token"),
+      mock[IconikFileUploader],
       controllerComponents
     )
 

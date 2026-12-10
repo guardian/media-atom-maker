@@ -53,3 +53,34 @@ export function getIconikItemById(id: string, itemType: IconikItemType) {
     url: `/api/iconik/${itemType}/${id}`
   });
 }
+
+export type IconikPublication = {
+  id: string;
+  destinationType?: string;
+  destinationName?: string;
+  publishedAt?: string;
+  status?: string;
+};
+
+export type IconikPublications = {
+  publications: IconikPublication[];
+  updatedAt?: string;
+};
+
+export function getIconikPublications(atomId: string) {
+  return apiRequest<IconikPublications>({
+    url: `/api/atoms/${encodeURIComponent(atomId)}/iconik-publications`
+  });
+}
+
+export type IconikAssetLink = {
+  assetId: string;
+  url: string;
+};
+
+// Rejects with a 404 when the atom wasn't created from an Iconik asset
+export function getIconikAsset(atomId: string) {
+  return apiRequest<IconikAssetLink>({
+    url: `/api/atoms/${encodeURIComponent(atomId)}/iconik-asset`
+  });
+}
