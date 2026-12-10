@@ -4,18 +4,18 @@ The Lambda reads messages from SQS and sends their original JSON bodies to MAM,
 signed with HMAC. API Gateway tags each message with a `webhookType` SQS message
 attribute, which the Lambda uses to pick the MAM endpoint:
 
-| API Gateway path      | `webhookType`   | MAM endpoint                                           |
-| --------------------- | --------------- | ------------------------------------------------------ |
-| `POST /webhook`       | `test`          | `POST /api/iconik/webhook`                             |
-| `POST /asset/create`  | `asset/create`  | `POST /api/iconik/assets/<data.asset_id>/atom`         |
-| `POST /asset/publish` | `asset/publish` | `POST /api/iconik/assets/<data.asset_id>/publications` |
-| `POST /file/update`   | `file/update`   | `POST /api/iconik/assets/<data.asset_id>/upload`       |
-| `POST /asset/update`  | `asset/update`  | `POST /api/iconik/assets/<asset ID>/metadata`          |
+| API Gateway path      | `webhookType`   | MAM endpoint                                      |
+| --------------------- | --------------- | ------------------------------------------------- |
+| `POST /webhook`       | `test`          | `POST /api/iconik/webhook`                        |
+| `POST /asset/create`  | `asset/create`  | `POST /api/iconik/assets/<data.asset_id>/atom`    |
+| `POST /asset/publish` | `asset/publish` | `POST /api/iconik/assets/<asset ID>/publications` |
+| `POST /file/update`   | `file/update`   | `POST /api/iconik/assets/<data.asset_id>/upload`  |
+| `POST /asset/update`  | `asset/update`  | `POST /api/iconik/assets/<asset ID>/metadata`     |
 
 Messages without the attribute are treated as `test`. Messages with an unknown
 `webhookType`, payloads without a valid `data.asset_id`, and `file/update`
 payloads whose `data.status` is not `CLOSED` (the file is still uploading to
-Iconik) are logged and discarded.
+Iconik) are logged with their payload and discarded.
 
 `file/update` is for an Iconik webhook on the `files` realm (create and update
 operations). MAM copies the asset's original file into a new self-hosted
@@ -28,8 +28,8 @@ this fails, `asset/create` returns 502 so the message is retried, while
 `file/update` carries on with the upload.
 
 `asset/update` is for an Iconik webhook on assets with the `metadata` realm
-(update operation). The asset ID is taken from `data.asset_id`, falling back to
-the top-level `object_id`. MAM fetches the asset and fills in the atom's title
+(update operation). For `asset/update` and `asset/publish`, the asset ID is
+taken from `data.asset_id`, falling back to the top-level `object_id`. MAM fetches the asset and fills in the atom's title
 (from `zype_title`, falling back to the asset title) and duration. It only
 replaces the title if it hasn't been edited in MAM since it was last set from
 Iconik, and only sets the duration if the atom has none. If nothing changes,
