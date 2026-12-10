@@ -24,6 +24,7 @@ import com.gu.media.iconik.{
   IconikPublicationClient,
   IconikCredentials,
   IconikFile,
+  IconikFileClient,
   IconikPublication,
   IconikRequestFailure,
   IconikSyncService
@@ -195,6 +196,7 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     val iconikCredentials = IconikCredentials("test-app-id", "test-token")
     val iconikFileUploader = mock[IconikFileUploader]
     val iconikPublicationClient = mock[IconikPublicationClient]
+    val iconikFileClient = mock[IconikFileClient]
 
     when(stores.iconikAssetAtomStore).thenReturn(iconikAssetAtomStore)
     when(
@@ -264,6 +266,7 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       mock[IconikSyncService[DynamoReadError]],
       iconikAssetClient,
       iconikPublicationClient,
+      iconikFileClient,
       iconikCredentials,
       iconikFileUploader,
       controllerComponents
@@ -807,6 +810,76 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
         .releaseFileUpload(uploadAsset.id, closedFile.id)
       verify(app.iconikAssetAtomStore, never)
         .recordUploadId(any[String], any[String], any[String])
+  }
+
+  private def uploadRequestForFile(fileId: String) =
+    FakeRequest(POST, uploadPath)
+      .withBody[JsValue](
+        Json.obj(
+          "data" -> Json.obj(
+            "asset_id" -> "asset-123",
+            "id" -> fileId,
+            "status" -> "CLOSED"
+          )
+        )
+      )
+      .withHeaders(hmacHeaders(path = uploadPath): _*)
+
+  it should "upload the webhook's file even if the asset still lists it as open" in withApp {
+    app =>
+      givenMappedAsset(app)
+      when(
+        app.iconikAssetClient.getAsset(uploadAsset.id, app.iconikCredentials)
+      )
+        .thenReturn(
+          Future.successful(
+            Right(
+              Some(
+                uploadAsset.copy(files =
+                  List(closedFile.copy(status = Some("OPEN")))
+                )
+              )
+            )
+          )
+        )
+      when(
+        app.iconikFileClient
+          .getFile(uploadAsset.id, closedFile.id, app.iconikCredentials)
+      ).thenReturn(Future.successful(Right(Some(closedFile))))
+      when(
+        app.iconikAssetAtomStore.claimFileUpload(uploadAsset.id, closedFile.id)
+      ).thenReturn(Right(true))
+      when(startUpload(app)).thenReturn(
+        Future.successful(
+          Right(StartedIconikUpload("upload-1", 1L, "clip.mp4", 1024L))
+        )
+      )
+      when(
+        app.iconikAssetAtomStore
+          .recordUploadId(uploadAsset.id, closedFile.id, "upload-1")
+      ).thenReturn(Right(()))
+
+      val result =
+        route(app.application, uploadRequestForFile(closedFile.id)).get
+      status(result) shouldBe ACCEPTED
+  }
+
+  it should "return 503 so the webhook is retried when the file isn't closed yet" in withApp {
+    app =>
+      givenMappedAsset(app)
+      when(
+        app.iconikFileClient
+          .getFile(uploadAsset.id, closedFile.id, app.iconikCredentials)
+      ).thenReturn(
+        Future.successful(Right(Some(closedFile.copy(status = Some("OPEN")))))
+      )
+
+      status(
+        route(app.application, uploadRequestForFile(closedFile.id)).get
+      ) shouldBe SERVICE_UNAVAILABLE
+      verify(app.iconikAssetAtomStore, never)
+        .claimFileUpload(any[String], any[String])
+      verifyZeroInteractions(app.iconikFileUploader)
   }
 
   it should "ignore assets without a closed file" in withApp { app =>

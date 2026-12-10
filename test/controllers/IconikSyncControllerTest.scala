@@ -10,6 +10,7 @@ import com.gu.media.iconik.{
   IconikAssetClient,
   IconikPublicationClient,
   IconikCredentials,
+  IconikFileClient,
   IconikRequestFailure,
   IconikSyncChange,
   IconikSyncResult,
@@ -120,6 +121,7 @@ class IconikSyncControllerTest extends AnyFlatSpec with Matchers {
       service,
       mock[IconikAssetClient],
       mock[IconikPublicationClient],
+      mock[IconikFileClient],
       IconikCredentials("test-app-id", "test-token"),
       mock[IconikFileUploader],
       controllerComponents

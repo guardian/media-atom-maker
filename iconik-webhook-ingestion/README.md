@@ -19,7 +19,10 @@ Iconik) are logged with their payload and discarded.
 
 `file/update` is for an Iconik webhook on the `files` realm (create and update
 operations). MAM copies the asset's original file into a new self-hosted
-upload on the asset's atom, and ignores files it has already uploaded.
+upload on the asset's atom, and ignores files it has already uploaded. MAM
+looks up the webhook's file (`data.id`) in the Iconik Files API, because the
+asset's file list can lag behind. If the file isn't `CLOSED` yet, MAM returns
+503 so the message is retried.
 
 Whenever MAM creates or finds the atom for an asset (`asset/create` and
 `file/update`), it sets the asset's `external_id` to the atom ID and its

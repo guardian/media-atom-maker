@@ -32,6 +32,16 @@ trait IconikAssetClient {
 }
 
 trait IconikFileClient {
+
+  /** The file's current state from the Files API, which is up to date as soon
+    * as the file webhook fires, unlike the asset's list of files
+    */
+  def getFile(
+      assetId: String,
+      fileId: String,
+      credentials: IconikCredentials
+  ): Future[Either[IconikRequestFailure, Option[IconikFile]]]
+
   def getFileDownloadUrl(
       assetId: String,
       fileId: String,
@@ -130,6 +140,55 @@ class IconikApiClient(
           )
         )
       }
+
+  override def getFile(
+      assetId: String,
+      fileId: String,
+      credentials: IconikCredentials
+  ): Future[Either[IconikRequestFailure, Option[IconikFile]]] = {
+    val encodedAssetId = URLEncoder.encode(assetId, UTF_8).replace("+", "%20")
+    val encodedFileId = URLEncoder.encode(fileId, UTF_8).replace("+", "%20")
+    wsClient
+      .url(
+        s"$baseUrl/API/files/v1/assets/$encodedAssetId/files/$encodedFileId/"
+      )
+      .addHttpHeaders(
+        "App-ID" -> credentials.appId,
+        "Auth-Token" -> credentials.token,
+        "Accept" -> "application/json"
+      )
+      .get()
+      .map { response =>
+        response.status match {
+          case OK =>
+            response.json
+              .validate[IconikFile]
+              .asEither
+              .map(Some(_))
+              .left
+              .map(_ =>
+                IconikRequestFailure(
+                  s"Iconik returned an invalid response for file $fileId of asset $assetId"
+                )
+              )
+          case NOT_FOUND => Right(None)
+          case status =>
+            Left(
+              IconikRequestFailure(
+                s"Iconik returned HTTP $status for file $fileId of asset $assetId"
+              )
+            )
+        }
+      }
+      .recover { case NonFatal(error) =>
+        Left(
+          IconikRequestFailure(
+            s"Failed to request file $fileId of asset $assetId",
+            Some(error)
+          )
+        )
+      }
+  }
 
   // Lives in the separate Iconik Files API. The response is a file object whose
   // `url` is a pre-signed S3 URL.

@@ -208,4 +208,50 @@ class IconikApiClientTest extends AnyFlatSpec with Matchers {
       5.seconds
     ) shouldBe Right("https://presigned.s3")
   }
+
+  it should "get a file from the Files API" in {
+    val wsClient = mock[WSClient]
+    val credentials = IconikCredentials("test-app", "test-token")
+
+    def stubFile(fileId: String, status: Int): WSResponse = {
+      val request = mock[WSRequest]
+      val response = mock[WSResponse]
+      when(
+        wsClient.url(
+          s"https://app.iconik.io/API/files/v1/assets/asset-1/files/$fileId/"
+        )
+      ).thenReturn(request)
+      when(
+        request.addHttpHeaders(
+          "App-ID" -> credentials.appId,
+          "Auth-Token" -> credentials.token,
+          "Accept" -> "application/json"
+        )
+      ).thenReturn(request)
+      when(request.get()).thenReturn(Future.successful(response))
+      when(response.status).thenReturn(status)
+      response
+    }
+
+    when(stubFile("file-1", 200).json).thenReturn(
+      Json.obj(
+        "id" -> "file-1",
+        "name" -> "clip.mp4",
+        "size" -> 1024,
+        "status" -> "CLOSED"
+      )
+    )
+    stubFile("missing", 404)
+    stubFile("failed", 500)
+
+    val client = new IconikApiClient(wsClient)
+    def get(fileId: String) =
+      Await.result(client.getFile("asset-1", fileId, credentials), 5.seconds)
+
+    get("file-1") shouldBe Right(
+      Some(IconikFile("file-1", "clip.mp4", 1024L, None, Some("CLOSED")))
+    )
+    get("missing") shouldBe Right(None)
+    get("failed").isLeft shouldBe true
+  }
 }
