@@ -20,11 +20,11 @@ export async function handler(event: SQSEvent): Promise<SQSBatchResponse> {
     throw new Error('MAM HMAC secret is empty');
   }
 
-  const url = `https://${hostname}/api/iconik/webhook`;
+  const baseUrl = `https://${hostname}`;
   const results = await Promise.all(
     event.Records.map(async record => {
       try {
-        await processRecord(record, url, secret);
+        await processRecord(record, baseUrl, secret);
         return undefined;
       } catch (error) {
         console.error(
