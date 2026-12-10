@@ -38,6 +38,9 @@ GET            /api/iconik/working-groups/:id                    controllers.Ico
 GET            /api/iconik/working-groups/:id/commissions        controllers.IconikController.getCommissionsByWorkingGroupId(id)
 GET            /api/iconik/collections/:id/sync                  controllers.IconikController.syncCollection(id, dryRun: Boolean = true)
 POST           /api/iconik/collections/:id/sync                  controllers.IconikController.syncCollection(id, dryRun: Boolean = false)
+POST           /api/iconik/assets/:id/upload                    controllers.IconikController.uploadAsset(id)
+POST           /api/iconik/assets/:id/publications              controllers.IconikController.receivePublished(id)
+GET            /api/atoms/:id/iconik-publications               controllers.IconikController.getAtomPublications(id)
 GET            /api/iconik/validate                              controllers.IconikValidationController.validateEntities()
 # helpful redirect for gustaf/teleporter
 GET            /videos/:id/open-in-iconik                       controllers.IconikController.openInIconik(id)

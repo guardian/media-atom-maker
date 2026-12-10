@@ -1,17 +1,36 @@
 package controllers
 
+import play.api.mvc.request.RequestTarget
+
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
-import com.gu.atom.data.{PreviewDynamoDataStoreV2, PublishedDynamoDataStoreV2}
+import com.gu.atom.data.{
+  IDNotFound,
+  PreviewDynamoDataStoreV2,
+  PublishedDynamoDataStoreV2
+}
 import com.gu.atom.play.ReindexController
 import com.gu.atom.publish.AtomPublisher
 import com.gu.contentatom.thrift.{Atom, ContentAtomEvent, EventType}
 import com.gu.media.{Capi, MediaAtomMakerPermissionsProvider, Permissions}
-import com.gu.media.iconik.IconikSyncService
+import com.gu.media.iconik.{
+  IconikAsset,
+  IconikAssetAtom,
+  IconikAssetAtomStore,
+  IconikAssetClient,
+  IconikPublicationClient,
+  IconikCredentials,
+  IconikFile,
+  IconikPublication,
+  IconikRequestFailure,
+  IconikSyncService
+}
 import com.gu.media.model.{
   MediaAtom,
   MediaAtomPublishSettings,
+  Platform,
+  VideoPlayerFormat,
   User => AtomUser
 }
 import com.gu.media.telemetry.Telemetry
@@ -27,8 +46,14 @@ import com.gu.pandomainauth.service.{CryptoConf, KeyPair}
 import com.typesafe.config.ConfigFactory
 import data.DataStores
 import org.mockito.ArgumentCaptor
-import org.mockito.ArgumentMatchers.any
-import org.mockito.MockitoSugar.{mock, verify, verifyZeroInteractions, when}
+import org.mockito.ArgumentMatchers.{any, eq => eqTo}
+import org.mockito.MockitoSugar.{
+  mock,
+  never,
+  verify,
+  verifyZeroInteractions,
+  when
+}
 import org.scanamo.DynamoReadError
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -40,7 +65,7 @@ import play.api.{
   Mode
 }
 import play.api.inject.DefaultApplicationLifecycle
-import play.api.libs.json.{JsValue, Json}
+import play.api.libs.json.{JsNull, JsValue, Json}
 import play.api.libs.ws.WSClient
 import play.api.mvc.{
   ControllerComponents,
@@ -55,7 +80,13 @@ import play.api.test.Helpers._
 import play.filters.HttpFiltersComponents
 import router.Routes
 import schedule.GridAPI
-import util.{AWSConfig, ThumbnailGenerator, YouTube}
+import util.{
+  AWSConfig,
+  IconikFileUploader,
+  StartedIconikUpload,
+  ThumbnailGenerator,
+  YouTube
+}
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.KeyPairGenerator
@@ -65,6 +96,7 @@ import java.util.{Base64, Locale, UUID}
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import scala.jdk.CollectionConverters._
+import scala.concurrent.{ExecutionContext, Future}
 import scala.util.Success
 
 class ApiCreationTest extends AnyFlatSpec with Matchers {
@@ -156,7 +188,13 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     val ws = mock[WSClient]
     val uploads = mock[UploadController]
     val settings = mock[PanDomainAuthSettingsRefresher]
+    val iconikAssetClient = mock[IconikAssetClient]
+    val iconikAssetAtomStore = mock[IconikAssetAtomStore]
+    val iconikCredentials = IconikCredentials("test-app-id", "test-token")
+    val iconikFileUploader = mock[IconikFileUploader]
+    val iconikPublicationClient = mock[IconikPublicationClient]
 
+    when(stores.iconikAssetAtomStore).thenReturn(iconikAssetAtomStore)
     when(stores.preview).thenReturn(preview)
     when(stores.published).thenReturn(published)
     when(stores.previewPublisher).thenReturn(previewPublisher)
@@ -214,6 +252,10 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       auth,
       stores,
       mock[IconikSyncService[DynamoReadError]],
+      iconikAssetClient,
+      iconikPublicationClient,
+      iconikCredentials,
+      iconikFileUploader,
       controllerComponents
     )
 
@@ -586,32 +628,44 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       status(route(app.application, webhook).get) shouldBe OK
   }
 
-  "POST /api/iconik/assets/:id/atom" should "accept and log JSON with a valid HMAC" in withApp {
+  "POST /api/iconik/assets/:id/atom" should "create a mapped atom with a valid HMAC" in withApp {
     app =>
-      val logger = app.iconik.log.asInstanceOf[Logger]
-      val appender = new ListAppender[ILoggingEvent]()
-      appender.start()
-      logger.addAppender(appender)
-      try {
-        val path = "/api/iconik/assets/asset-123/atom"
-        val event = Json.obj(
-          "event_type" -> "assets",
-          "operation" -> "create",
-          "data" -> Json.obj("asset_id" -> "asset-123")
+      val asset = IconikAsset("asset-123", "Iconik video")
+      val mapping = IconikAssetAtom(
+        asset.id,
+        UUID.randomUUID().toString,
+        hmacInstant.toString
+      )
+      when(app.iconikAssetClient.getAsset(asset.id, app.iconikCredentials))
+        .thenReturn(Future.successful(Right(Some(asset))))
+      when(app.iconikAssetAtomStore.getOrClaim(eqTo(asset.id), any[String]))
+        .thenReturn(Right(mapping))
+      when(app.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
+      val path = "/api/iconik/assets/asset-123/atom"
+      val webhook = FakeRequest(POST, path)
+        .withBody[JsValue](
+          Json.obj("data" -> Json.obj("asset_id" -> asset.id))
         )
-        val webhook = FakeRequest(POST, path)
-          .withBody[JsValue](event)
-          .withHeaders(hmacHeaders(path = path): _*)
+        .withHeaders(hmacHeaders(path = path): _*)
 
-        status(route(app.application, webhook).get) shouldBe OK
-        appender.list.asScala.map(_.getFormattedMessage) should contain(
-          s"Received Iconik asset create webhook for asset asset-123: ${Json.stringify(event)}"
-        )
-        verifyZeroInteractions(app.preview, app.previewPublisher)
-      } finally {
-        logger.detachAppender(appender)
-        appender.stop()
-      }
+      val result = route(app.application, webhook).get
+      status(result) shouldBe OK
+      contentAsJson(result) shouldBe Json.obj(
+        "assetId" -> asset.id,
+        "atomId" -> mapping.atomId
+      )
+      val saved = ArgumentCaptor.forClass(classOf[Atom])
+      val event = ArgumentCaptor.forClass(classOf[ContentAtomEvent])
+      verify(app.preview).createAtom(saved.capture())
+      verify(app.previewPublisher).publishAtomEvent(event.capture())
+      saved.getValue.id shouldBe mapping.atomId
+      val created = MediaAtom
+        .fromThrift(saved.getValue, MediaAtomPublishSettings(mapping.atomId))
+      created.title shouldBe asset.title
+      created.platform shouldBe Some(Platform.Url)
+      created.videoPlayerFormat shouldBe Some(VideoPlayerFormat.Default)
+      event.getValue.atom shouldBe saved.getValue
+      app.assertNoExternalEffects()
   }
 
   it should "reject missing credentials" in withApp { app =>
@@ -620,13 +674,262 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     status(route(app.application, webhook).get) shouldBe UNAUTHORIZED
   }
 
-  it should "reject a non-JSON body after valid authentication" in withApp {
+  it should "look up the asset from the path without requiring a JSON body" in withApp {
     app =>
+      when(app.iconikAssetClient.getAsset("asset-123", app.iconikCredentials))
+        .thenReturn(Future.successful(Right(None)))
       val path = "/api/iconik/assets/asset-123/atom"
       val webhook = FakeRequest(POST, path)
         .withTextBody("not json")
         .withHeaders(hmacHeaders(path = path): _*)
 
-      status(route(app.application, webhook).get) shouldBe BAD_REQUEST
+      status(route(app.application, webhook).get) shouldBe NOT_FOUND
+      verify(app.iconikAssetClient)
+        .getAsset("asset-123", app.iconikCredentials)
+      verifyZeroInteractions(
+        app.iconikAssetAtomStore,
+        app.preview,
+        app.previewPublisher
+      )
+  }
+
+  private val uploadPath = "/api/iconik/assets/asset-123/upload"
+  private val closedFile =
+    IconikFile("file-1", "clip.mp4", 1024L, None, Some("CLOSED"))
+  private val uploadAsset =
+    IconikAsset("asset-123", "Iconik video", List(closedFile))
+
+  private def uploadRequest =
+    FakeRequest(POST, uploadPath)
+      .withBody[JsValue](
+        Json.obj("data" -> Json.obj("asset_id" -> "asset-123"))
+      )
+      .withHeaders(hmacHeaders(path = uploadPath): _*)
+
+  private def givenMappedAsset(app: TestComponents): IconikAssetAtom = {
+    val mapping = IconikAssetAtom(
+      uploadAsset.id,
+      UUID.randomUUID().toString,
+      hmacInstant.toString
+    )
+    when(app.iconikAssetClient.getAsset(uploadAsset.id, app.iconikCredentials))
+      .thenReturn(Future.successful(Right(Some(uploadAsset))))
+    when(
+      app.iconikAssetAtomStore.getOrClaim(eqTo(uploadAsset.id), any[String])
+    ).thenReturn(Right(mapping))
+    when(app.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
+    mapping
+  }
+
+  private def startUpload(app: TestComponents) =
+    app.iconikFileUploader.start(
+      any[MediaAtom],
+      eqTo(uploadAsset.id),
+      eqTo(closedFile),
+      any[String]
+    )(any[ExecutionContext])
+
+  "POST /api/iconik/assets/:id/upload" should "create the atom and start an upload of the closed file" in withApp {
+    app =>
+      val mapping = givenMappedAsset(app)
+      when(
+        app.iconikAssetAtomStore.claimFileUpload(uploadAsset.id, closedFile.id)
+      ).thenReturn(Right(true))
+      when(startUpload(app)).thenReturn(
+        Future.successful(
+          Right(StartedIconikUpload("upload-1", 1L, "clip.mp4", 1024L))
+        )
+      )
+      when(
+        app.iconikAssetAtomStore
+          .recordUploadId(uploadAsset.id, closedFile.id, "upload-1")
+      ).thenReturn(Right(()))
+
+      val result = route(app.application, uploadRequest).get
+      status(result) shouldBe ACCEPTED
+      contentAsJson(result) shouldBe Json.obj(
+        "atomId" -> mapping.atomId,
+        "uploadId" -> "upload-1",
+        "version" -> 1L,
+        "filename" -> "clip.mp4",
+        "size" -> 1024L
+      )
+      verify(app.preview).createAtom(any[Atom])
+      verify(app.iconikAssetAtomStore)
+        .recordUploadId(uploadAsset.id, closedFile.id, "upload-1")
+      app.assertNoExternalEffects()
+  }
+
+  it should "not upload a file that was already uploaded" in withApp { app =>
+    givenMappedAsset(app)
+    when(
+      app.iconikAssetAtomStore.claimFileUpload(uploadAsset.id, closedFile.id)
+    ).thenReturn(Right(false))
+
+    val result = route(app.application, uploadRequest).get
+    status(result) shouldBe OK
+    verifyZeroInteractions(app.iconikFileUploader)
+  }
+
+  it should "release the claim when the upload fails to start" in withApp {
+    app =>
+      givenMappedAsset(app)
+      when(
+        app.iconikAssetAtomStore.claimFileUpload(uploadAsset.id, closedFile.id)
+      ).thenReturn(Right(true))
+      when(startUpload(app))
+        .thenReturn(Future.successful(Left("Iconik download failed")))
+      when(
+        app.iconikAssetAtomStore
+          .releaseFileUpload(uploadAsset.id, closedFile.id)
+      ).thenReturn(Right(()))
+
+      val result = route(app.application, uploadRequest).get
+      status(result) shouldBe BAD_GATEWAY
+      verify(app.iconikAssetAtomStore)
+        .releaseFileUpload(uploadAsset.id, closedFile.id)
+      verify(app.iconikAssetAtomStore, never)
+        .recordUploadId(any[String], any[String], any[String])
+  }
+
+  it should "ignore assets without a closed file" in withApp { app =>
+    val openFile = closedFile.copy(status = Some("OPEN"))
+    when(app.iconikAssetClient.getAsset(uploadAsset.id, app.iconikCredentials))
+      .thenReturn(
+        Future.successful(Right(Some(uploadAsset.copy(files = List(openFile)))))
+      )
+
+    val result = route(app.application, uploadRequest).get
+    status(result) shouldBe OK
+    verifyZeroInteractions(
+      app.iconikAssetAtomStore,
+      app.iconikFileUploader,
+      app.preview
+    )
+  }
+
+  it should "return 502 when Iconik can't be reached" in withApp { app =>
+    when(app.iconikAssetClient.getAsset(uploadAsset.id, app.iconikCredentials))
+      .thenReturn(
+        Future.successful(Left(IconikRequestFailure("boom", None)))
+      )
+
+    status(route(app.application, uploadRequest).get) shouldBe BAD_GATEWAY
+    verifyZeroInteractions(app.iconikAssetAtomStore, app.iconikFileUploader)
+  }
+
+  private val publishPath = "/api/iconik/assets/asset-123/publications"
+  private val publication =
+    IconikPublication(
+      "post-1",
+      Some("tiktok"),
+      Some("guardian"),
+      Some("2026-12-09T10:00:00Z"),
+      Some("PUBLISHED")
+    )
+
+  private def publishRequest =
+    FakeRequest(POST, publishPath)
+      .withBody[JsValue](
+        Json.obj("data" -> Json.obj("asset_id" -> "asset-123"))
+      )
+      .withHeaders(hmacHeaders(path = publishPath): _*)
+
+  private def getPublications(app: TestComponents) =
+    app.iconikPublicationClient.getPublications(
+      "asset-123",
+      app.iconikCredentials
+    )
+
+  "POST /api/iconik/assets/:id/publications" should "store the asset's publications from Iconik" in withApp {
+    app =>
+      when(getPublications(app))
+        .thenReturn(Future.successful(Right(List(publication))))
+      when(
+        app.iconikAssetAtomStore
+          .recordPublications("asset-123", List(publication))
+      ).thenReturn(Right(true))
+
+      val result = route(app.application, publishRequest).get
+      status(result) shouldBe OK
+      verify(app.iconikAssetAtomStore)
+        .recordPublications("asset-123", List(publication))
+  }
+
+  it should "ignore assets without an atom" in withApp { app =>
+    when(getPublications(app))
+      .thenReturn(Future.successful(Right(List(publication))))
+    when(
+      app.iconikAssetAtomStore
+        .recordPublications("asset-123", List(publication))
+    ).thenReturn(Right(false))
+
+    status(route(app.application, publishRequest).get) shouldBe OK
+  }
+
+  it should "return 502 without storing anything when Iconik fails" in withApp {
+    app =>
+      when(getPublications(app)).thenReturn(
+        Future.successful(Left(IconikRequestFailure("boom", None)))
+      )
+
+      status(route(app.application, publishRequest).get) shouldBe BAD_GATEWAY
+      verifyZeroInteractions(app.iconikAssetAtomStore)
+  }
+
+  it should "reject missing credentials" in withApp { app =>
+    val webhook = FakeRequest(POST, publishPath)
+      .withBody[JsValue](Json.obj("data" -> Json.obj()))
+    status(route(app.application, webhook).get) shouldBe UNAUTHORIZED
+    verifyZeroInteractions(app.iconikPublicationClient)
+  }
+
+  private def atomPublicationsRequest(app: TestComponents) =
+    app
+      .browserRequest()
+      .withMethod(GET)
+      .withTarget(
+        RequestTarget(
+          "/api/atoms/atom-1/iconik-publications",
+          "/api/atoms/atom-1/iconik-publications",
+          Map.empty
+        )
+      )
+
+  "GET /api/atoms/:id/iconik-publications" should "return the stored publications of the atom's asset" in withApp {
+    app =>
+      when(app.iconikAssetAtomStore.getByAtomId("atom-1")).thenReturn(
+        Right(
+          Some(
+            IconikAssetAtom(
+              "asset-123",
+              "atom-1",
+              hmacInstant.toString,
+              publications = Some(List(publication)),
+              publicationsUpdatedAt = Some("2026-12-09T10:01:00Z")
+            )
+          )
+        )
+      )
+
+      val result = route(app.application, atomPublicationsRequest(app)).get
+      status(result) shouldBe OK
+      contentAsJson(result) shouldBe Json.obj(
+        "publications" -> Json.toJson(List(publication)),
+        "updatedAt" -> "2026-12-09T10:01:00Z"
+      )
+  }
+
+  it should "return no publications for atoms without an Iconik asset" in withApp {
+    app =>
+      when(app.iconikAssetAtomStore.getByAtomId("atom-1"))
+        .thenReturn(Right(None))
+
+      val result = route(app.application, atomPublicationsRequest(app)).get
+      status(result) shouldBe OK
+      contentAsJson(result) shouldBe Json.obj(
+        "publications" -> Json.arr(),
+        "updatedAt" -> JsNull
+      )
   }
 }

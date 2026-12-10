@@ -4,15 +4,27 @@ The Lambda reads messages from SQS and sends their original JSON bodies to MAM,
 signed with HMAC. API Gateway tags each message with a `webhookType` SQS message
 attribute, which the Lambda uses to pick the MAM endpoint:
 
-| API Gateway path      | `webhookType`   | MAM endpoint                                   |
-| --------------------- | --------------- | ---------------------------------------------- |
-| `POST /webhook`       | `test`          | `POST /api/iconik/webhook`                     |
-| `POST /asset/create`  | `asset/create`  | `POST /api/iconik/assets/<data.asset_id>/atom` |
-| `POST /asset/publish` | `asset/publish` | None: logged by the Lambda, not forwarded      |
+| API Gateway path      | `webhookType`   | MAM endpoint                                      |
+| --------------------- | --------------- | ------------------------------------------------- |
+| `POST /webhook`       | `test`          | `POST /api/iconik/webhook`                        |
+| `POST /asset/create`  | `asset/create`  | `POST /api/iconik/assets/<data.asset_id>/atom`    |
+| `POST /asset/publish` | `asset/publish` | `POST /api/iconik/assets/<asset ID>/publications` |
+| `POST /file/update`   | `file/update`   | `POST /api/iconik/assets/<data.asset_id>/upload`  |
 
 Messages without the attribute are treated as `test`. Messages with an unknown
-`webhookType`, or an `asset/create` payload without a valid `data.asset_id`,
-are logged and discarded.
+`webhookType`, payloads without a valid `data.asset_id`, and `file/update`
+payloads whose `data.status` is not `CLOSED` (the file is still uploading to
+Iconik) are logged with their payload and discarded. For `asset/publish`, the
+asset ID is taken from `data.asset_id`, falling back to the top-level
+`object_id`.
+
+`file/update` is for an Iconik webhook on the `files` realm (create and update
+operations). MAM copies the asset's original file into a new self-hosted
+upload on the asset's atom, and ignores files it has already uploaded.
+
+`asset/publish` fires when an asset is published to a social platform from
+Iconik. MAM fetches the asset's publications from Iconik and stores them
+against the asset.
 
 It reads the hostname and
 HMAC secret from Secrets Manager at
@@ -29,8 +41,7 @@ Other HTTP errors and network failures are reported as individual batch
 failures, retried by SQS, and eventually sent to the dead-letter queue.
 If secrets cannot be read, the whole batch is retried. SQS delivery is
 at least once, so MAM must tolerate duplicate webhooks. Logs include message
-IDs but not webhook payloads, except for `asset/publish` webhooks, which are
-logged in full by the Lambda. MAM logs the payloads it receives.
+IDs but not webhook payloads. MAM logs the payloads it receives.
 
 To check and build it:
 
