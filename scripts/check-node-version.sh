@@ -11,6 +11,11 @@ checkNodeMatchesToolVersions() {
     NODE_MAJOR_VERSION=$(node -v | cut -d "." -f 1)
     DESIRED_NODE_VERSION=$(awk '$1 == "nodejs" { print $2 }' "${DIR}/../.tool-versions")
 
+    if [[ -z "${DESIRED_NODE_VERSION}" ]]; then
+        echo -e "${red}Could not find a nodejs version in .tool-versions.${plain}"
+        exit 1
+    fi
+
     if [[ "${NODE_MAJOR_VERSION}" != "v${DESIRED_NODE_VERSION%%.*}" ]]; then
         echo -e "${red}Your node version ${NODE_MAJOR_VERSION} does not match the version the project expects (v${DESIRED_NODE_VERSION}, from .tool-versions)."
         echo -e "Please ensure it matches before starting the project."

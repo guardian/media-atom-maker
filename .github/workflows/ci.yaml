@@ -30,6 +30,16 @@ jobs:
       - name: Build Pluto lambda
         run: |
           ./scripts/pluto-ci.sh
+      - name: Build Iconik webhook Lambda
+        run: ./scripts/iconik-ci.sh
+      - name: Check and synthesize Iconik infrastructure
+        working-directory: cdk
+        run: |
+          yarn install --frozen-lockfile
+          yarn typecheck
+          yarn lint
+          yarn test
+          yarn synth
       - name: Build Media Atom Maker
         env:
           # Enables source map upload in vite.config.ts. Without this the bundle
@@ -67,5 +77,10 @@ jobs:
               - scheduler/target/universal/media-atom-scheduler.zip
             pluto-message-ingestion:
               - pluto-message-ingestion/target/pluto-message-ingestion.zip
+            iconik-webhook-ingestion:
+              - iconik-webhook-ingestion/target/iconik-webhook-ingestion.zip
+            cdk.out:
+              - cdk/cdk.out/IconikWebhookIngestion-euwest-1-CODE.template.json
+              - cdk/cdk.out/IconikWebhookIngestion-euwest-1-PROD.template.json
             media-atom-pipeline-cloudformation:
               - uploader/target/scala-2.13/resource_managed/main/media-atom-pipeline.yaml
