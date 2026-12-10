@@ -8,6 +8,7 @@ import com.gu.media.iconik.{
   IconikAssetClient,
   IconikCredentials,
   IconikFile,
+  IconikMetadataSync,
   IconikPublication,
   IconikPublicationClient,
   IconikRequestFailure,
@@ -26,7 +27,7 @@ import com.gu.pandomainauth.model.{User => PandaUser}
 import com.typesafe.config.Config
 import data.{DataStores, UnpackedDataStores}
 import model.commands.CommandExceptions.commandExceptionAsResult
-import model.commands.CreateAtomFromIconikAssetCommand
+import model.commands.{CreateAtomFromIconikAssetCommand, UpdateAtomCommand}
 import org.scanamo.DynamoReadError
 import play.api.libs.json.Json
 import play.api.mvc.{
@@ -325,7 +326,7 @@ class IconikController(
       f: (IconikAssetAtom, MediaAtom) => Future[Result]
   ): Future[Result] =
     stores.iconikAssetAtomStore
-      .getOrClaim(asset.id, randomUUID().toString) match {
+      .getOrClaim(asset.id, randomUUID().toString, asset.atomTitle) match {
       case Left(error) =>
         log.error(
           s"dynamo failure mapping iconik asset ${asset.id} to an atom: ${DynamoReadError
@@ -341,7 +342,8 @@ class IconikController(
             Right(
               CreateAtomFromIconikAssetCommand(
                 mapping.atomId,
-                asset.title,
+                // Matches the title recorded when the mapping was claimed
+                mapping.syncedTitle.getOrElse(asset.title),
                 stores,
                 user
               ).process()
@@ -350,6 +352,55 @@ class IconikController(
             commandExceptionAsResult.andThen(Left(_))
           }
         created.fold(Future.successful, f(mapping, _))
+    }
+
+  /** Called when the asset's metadata changes in Iconik. Fills in the atom's
+    * title and duration from the asset, without overwriting edits made in MAM.
+    */
+  def receiveMetadataUpdated(assetId: String): Action[AnyContent] =
+    APIHMACAuthAction.async { implicit req =>
+      withAsset(assetId) { asset =>
+        withAtom(asset, req.user) { (mapping, atom) =>
+          linkAtomInIconik(asset, mapping.atomId)
+          Future.successful(
+            IconikMetadataSync.changes(asset, atom, mapping) match {
+              case None =>
+                Ok(Json.obj("status" -> "no changes"))
+
+              case Some(updated) =>
+                try {
+                  UpdateAtomCommand(
+                    atom.id,
+                    updated,
+                    stores,
+                    req.user,
+                    awsConfig
+                  ).process()
+                  stores.iconikAssetAtomStore
+                    .recordSyncedTitle(assetId, updated.title)
+                    .left
+                    .foreach(error =>
+                      log.warn(
+                        s"failed to record synced title for iconik asset $assetId: $error"
+                      )
+                    )
+                  log.info(
+                    s"Updated atom ${atom.id} from iconik asset $assetId metadata"
+                  )
+                  Ok(
+                    Json.obj(
+                      "atomId" -> atom.id,
+                      "title" -> updated.title,
+                      "duration" -> updated.duration
+                    )
+                  )
+                } catch {
+                  commandExceptionAsResult
+                }
+            }
+          )
+        }
+      }
     }
 
   /** Called when the asset is published from Iconik, e.g. to TikTok. Fetches

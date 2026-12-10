@@ -20,7 +20,11 @@ case class IconikAssetAtom(
     uploadedFileId: Option[String] = None,
     uploadId: Option[String] = None,
     publications: Option[List[IconikPublication]] = None,
-    publicationsUpdatedAt: Option[String] = None
+    publicationsUpdatedAt: Option[String] = None,
+    // The title last written to the atom from Iconik, so MAM edits can be
+    // told apart from titles Iconik set
+    syncedTitle: Option[String] = None,
+    syncedAt: Option[String] = None
 )
 
 object IconikAssetAtom {
@@ -75,9 +79,17 @@ class IconikAssetAtomStore(aws: DynamoAccess, tableName: String) {
     */
   def getOrClaim(
       assetId: String,
-      atomId: String
+      atomId: String,
+      title: String
   ): Either[DynamoReadError, IconikAssetAtom] = {
-    val claim = IconikAssetAtom(assetId, atomId, Instant.now().toString)
+    val now = Instant.now().toString
+    val claim = IconikAssetAtom(
+      assetId,
+      atomId,
+      now,
+      syncedTitle = Some(title),
+      syncedAt = Some(now)
+    )
     aws.scanamo.exec(
       table.when(attributeNotExists("assetId")).put(claim)
     ) match {
@@ -93,8 +105,26 @@ class IconikAssetAtomStore(aws: DynamoAccess, tableName: String) {
   ): Either[DynamoReadError, IconikAssetAtom] =
     aws.scanamo.exec(table.get("assetId" === assetId)) match {
       case Some(existing) => existing
-      case None           => getOrClaim(claim.assetId, claim.atomId)
+      case None =>
+        getOrClaim(claim.assetId, claim.atomId, claim.syncedTitle.getOrElse(""))
     }
+
+  /** Records the title that was written to the atom from Iconik */
+  def recordSyncedTitle(
+      assetId: String,
+      title: String
+  ): Either[ScanamoError, Unit] =
+    aws.scanamo
+      .exec(
+        table
+          .when(attributeExists("assetId"))
+          .update(
+            "assetId" === assetId,
+            set("syncedTitle", title) and
+              set("syncedAt", Instant.now().toString)
+          )
+      )
+      .map(_ => ())
 
   /** Records that the Iconik file is being uploaded to the asset's atom.
     * Returns false if that file was already claimed, so duplicate webhooks

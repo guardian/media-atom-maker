@@ -250,7 +250,7 @@ exports[`The IconikWebhookIngestion stack > matches the snapshot 1`] = `
         ]
       }
     },
-    "ApiDeploymentB17BE62Da1eaa96e767b7bdd50d89e59565f72c7": {
+    "ApiDeploymentB17BE62D02a5f301c31021ff055403b36621b228": {
       "Type": "AWS::ApiGateway::Deployment",
       "Properties": {
         "Description": "Receives Iconik webhooks and enqueues them to SQS for media-atom-maker",
@@ -264,6 +264,8 @@ exports[`The IconikWebhookIngestion stack > matches the snapshot 1`] = `
         "ApiassetpublishPOST6485EEC3",
         "Apiassetpublish93BF3078",
         "ApiassetA06CB239",
+        "ApiassetupdatePOSTE3CCD986",
+        "Apiassetupdate07BAF9AE",
         "Apifile59F01556",
         "ApifileupdatePOSTC348D8D6",
         "Apifileupdate10BE87E5",
@@ -278,7 +280,7 @@ exports[`The IconikWebhookIngestion stack > matches the snapshot 1`] = `
       "Type": "AWS::ApiGateway::Stage",
       "Properties": {
         "DeploymentId": {
-          "Ref": "ApiDeploymentB17BE62Da1eaa96e767b7bdd50d89e59565f72c7"
+          "Ref": "ApiDeploymentB17BE62D02a5f301c31021ff055403b36621b228"
         },
         "MethodSettings": [
           {
@@ -605,6 +607,98 @@ exports[`The IconikWebhookIngestion stack > matches the snapshot 1`] = `
         ],
         "ResourceId": {
           "Ref": "Apiassetpublish93BF3078"
+        },
+        "RestApiId": {
+          "Ref": "ApiF70053CD"
+        }
+      }
+    },
+    "Apiassetupdate07BAF9AE": {
+      "Type": "AWS::ApiGateway::Resource",
+      "Properties": {
+        "ParentId": {
+          "Ref": "ApiassetA06CB239"
+        },
+        "PathPart": "update",
+        "RestApiId": {
+          "Ref": "ApiF70053CD"
+        }
+      }
+    },
+    "ApiassetupdatePOSTE3CCD986": {
+      "Type": "AWS::ApiGateway::Method",
+      "Properties": {
+        "ApiKeyRequired": true,
+        "AuthorizationType": "NONE",
+        "HttpMethod": "POST",
+        "Integration": {
+          "Credentials": {
+            "Fn::GetAtt": [
+              "ApiGatewaySqsRole67B8CB04",
+              "Arn"
+            ]
+          },
+          "IntegrationHttpMethod": "POST",
+          "IntegrationResponses": [
+            {
+              "ResponseTemplates": {
+                "application/json": "{\\"requestId\\":\\"$context.requestId\\"}"
+              },
+              "StatusCode": "200"
+            },
+            {
+              "ResponseTemplates": {
+                "application/json": "{\\"error\\":\\"Failed to enqueue webhook\\"}"
+              },
+              "SelectionPattern": "[45]\\\\d{2}",
+              "StatusCode": "500"
+            }
+          ],
+          "PassthroughBehavior": "NEVER",
+          "RequestParameters": {
+            "integration.request.header.Content-Type": "'application/x-www-form-urlencoded'"
+          },
+          "RequestTemplates": {
+            "application/json": "Action=SendMessage&MessageBody=$util.urlEncode($input.body)&MessageAttribute.1.Name=apiGatewayRequestId&MessageAttribute.1.Value.DataType=String&MessageAttribute.1.Value.StringValue=$util.urlEncode($context.requestId)&MessageAttribute.2.Name=webhookType&MessageAttribute.2.Value.DataType=String&MessageAttribute.2.Value.StringValue=asset%2Fupdate"
+          },
+          "Type": "AWS",
+          "Uri": {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                {
+                  "Ref": "AWS::Partition"
+                },
+                ":apigateway:",
+                {
+                  "Ref": "AWS::Region"
+                },
+                ":sqs:path/",
+                {
+                  "Ref": "AWS::AccountId"
+                },
+                "/",
+                {
+                  "Fn::GetAtt": [
+                    "Queue4A7E3555",
+                    "QueueName"
+                  ]
+                }
+              ]
+            ]
+          }
+        },
+        "MethodResponses": [
+          {
+            "StatusCode": "200"
+          },
+          {
+            "StatusCode": "500"
+          }
+        ],
+        "ResourceId": {
+          "Ref": "Apiassetupdate07BAF9AE"
         },
         "RestApiId": {
           "Ref": "ApiF70053CD"
@@ -1321,6 +1415,33 @@ exports[`The IconikWebhookIngestion stack > matches the snapshot 1`] = `
               "Ref": "ApiDeploymentStageTEST240BA5A4"
             },
             "/asset/publish"
+          ]
+        ]
+      }
+    },
+    "AssetUpdateWebhookUrl": {
+      "Description": "URL to configure as the Iconik asset metadata update webhook target",
+      "Value": {
+        "Fn::Join": [
+          "",
+          [
+            "https://",
+            {
+              "Ref": "ApiF70053CD"
+            },
+            ".execute-api.",
+            {
+              "Ref": "AWS::Region"
+            },
+            ".",
+            {
+              "Ref": "AWS::URLSuffix"
+            },
+            "/",
+            {
+              "Ref": "ApiDeploymentStageTEST240BA5A4"
+            },
+            "/asset/update"
           ]
         ]
       }

@@ -10,6 +10,7 @@ attribute, which the Lambda uses to pick the MAM endpoint:
 | `POST /asset/create`  | `asset/create`  | `POST /api/iconik/assets/<data.asset_id>/atom`         |
 | `POST /asset/publish` | `asset/publish` | `POST /api/iconik/assets/<data.asset_id>/publications` |
 | `POST /file/update`   | `file/update`   | `POST /api/iconik/assets/<data.asset_id>/upload`       |
+| `POST /asset/update`  | `asset/update`  | `POST /api/iconik/assets/<asset ID>/metadata`          |
 
 Messages without the attribute are treated as `test`. Messages with an unknown
 `webhookType`, payloads without a valid `data.asset_id`, and `file/update`
@@ -25,6 +26,14 @@ Whenever MAM creates or finds the atom for an asset (`asset/create` and
 `external_link` to the atom's MAM URL, unless `external_id` already matches. If
 this fails, `asset/create` returns 502 so the message is retried, while
 `file/update` carries on with the upload.
+
+`asset/update` is for an Iconik webhook on assets with the `metadata` realm
+(update operation). The asset ID is taken from `data.asset_id`, falling back to
+the top-level `object_id`. MAM fetches the asset and fills in the atom's title
+(from `zype_title`, falling back to the asset title) and duration. It only
+replaces the title if it hasn't been edited in MAM since it was last set from
+Iconik, and only sets the duration if the atom has none. If nothing changes,
+MAM does not write to the atom.
 
 `asset/publish` fires when an asset is published to a social platform from
 Iconik. MAM fetches the asset's publications from Iconik and stores them

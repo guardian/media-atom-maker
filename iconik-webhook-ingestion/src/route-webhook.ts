@@ -10,11 +10,12 @@ function payloadData(payload: unknown): Record<string, unknown> | undefined {
   return isRecord(payload) && isRecord(payload.data) ? payload.data : undefined;
 }
 
+function validId(id: unknown) {
+  return typeof id === 'string' && /^[0-9a-f-]+$/i.test(id) ? id : undefined;
+}
+
 function validAssetId(data: Record<string, unknown> | undefined) {
-  const assetId = data?.asset_id;
-  return typeof assetId === 'string' && /^[0-9a-f-]+$/i.test(assetId)
-    ? assetId
-    : undefined;
+  return validId(data?.asset_id);
 }
 
 function assetRoute(payload: unknown, endpoint: string): WebhookRoute {
@@ -23,6 +24,20 @@ function assetRoute(payload: unknown, endpoint: string): WebhookRoute {
     return { kind: 'discard', reason: 'missing or invalid data.asset_id' };
   }
   return { kind: 'forward', path: `/api/iconik/assets/${assetId}/${endpoint}` };
+}
+
+// Metadata webhooks may only identify the asset by the top-level object_id
+function metadataRoute(payload: unknown): WebhookRoute {
+  const assetId =
+    validAssetId(payloadData(payload)) ??
+    (isRecord(payload) ? validId(payload.object_id) : undefined);
+  if (!assetId) {
+    return {
+      kind: 'discard',
+      reason: 'missing or invalid data.asset_id or object_id'
+    };
+  }
+  return { kind: 'forward', path: `/api/iconik/assets/${assetId}/metadata` };
 }
 
 // Only CLOSED files have finished uploading to Iconik storage
@@ -50,6 +65,8 @@ export function routeWebhook(
       return assetRoute(payload, 'atom');
     case 'asset/publish':
       return assetRoute(payload, 'publications');
+    case 'asset/update':
+      return metadataRoute(payload);
     case 'file/update':
       return fileUploadRoute(payload);
     default:

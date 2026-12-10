@@ -132,6 +132,9 @@ export class IconikWebhookIngestion extends GuStack {
 		asset
 			.addResource('publish')
 			.addMethod('POST', sqsIntegration('asset/publish'), methodOptions);
+		asset
+			.addResource('update')
+			.addMethod('POST', sqsIntegration('asset/update'), methodOptions);
 
 		api.root
 			.addResource('file')
@@ -212,6 +215,12 @@ export class IconikWebhookIngestion extends GuStack {
 			value: api.urlForPath('/asset/publish'),
 			description:
 				'URL to configure as the Iconik asset publish webhook target',
+		});
+
+		new CfnOutput(this, 'AssetUpdateWebhookUrl', {
+			value: api.urlForPath('/asset/update'),
+			description:
+				'URL to configure as the Iconik asset metadata update webhook target',
 		});
 
 		new CfnOutput(this, 'FileUpdateWebhookUrl', {

@@ -161,6 +161,36 @@ describe('handler', () => {
   });
 
   it.each([
+    [
+      'data.asset_id',
+      { data: { asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4' } }
+    ],
+    [
+      'object_id',
+      {
+        event_type: 'assets',
+        realm: 'metadata',
+        object_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
+        data: { metadata_values: {} }
+      }
+    ]
+  ])(
+    'routes asset update webhooks identified by %s to the metadata endpoint',
+    async (_, payload) => {
+      fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+      const body = JSON.stringify(payload);
+
+      await expect(
+        handler({ Records: [record('update', body, 'asset/update')] })
+      ).resolves.toEqual({ batchItemFailures: [] });
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/metadata',
+        expect.objectContaining({ method: 'POST', body })
+      );
+    }
+  );
+
+  it.each([
     ['missing data', '{}', 'asset/create', 'missing or invalid data.asset_id'],
     [
       'unsafe asset_id',
@@ -185,6 +215,12 @@ describe('handler', () => {
       '{"data":{"asset_id":"31e32478","status":"OPEN"}}',
       'file/update',
       'file is not CLOSED'
+    ],
+    [
+      'update without an asset ID',
+      '{"object_id":"../../webhook","data":{}}',
+      'asset/update',
+      'missing or invalid data.asset_id or object_id'
     ],
     ['unknown type', '{}', 'asset/delete', 'unknown webhookType']
   ])('discards messages with %s', async (_, body, webhookType, reason) => {

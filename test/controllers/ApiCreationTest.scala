@@ -7,12 +7,14 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.gu.atom.data.{
   IDNotFound,
+  VersionConflictError,
   PreviewDynamoDataStoreV2,
   PublishedDynamoDataStoreV2
 }
 import com.gu.atom.play.ReindexController
 import com.gu.atom.publish.AtomPublisher
 import com.gu.contentatom.thrift.{Atom, ContentAtomEvent, EventType}
+import com.gu.media.TestHelpers
 import com.gu.media.{Capi, MediaAtomMakerPermissionsProvider, Permissions}
 import com.gu.media.iconik.{
   IconikAsset,
@@ -44,7 +46,7 @@ import com.gu.pandomainauth.model.{
 }
 import com.gu.pandomainauth.service.{CryptoConf, KeyPair}
 import com.typesafe.config.ConfigFactory
-import data.DataStores
+import data.{DataStores, MediaAtomPublishSettingsStore}
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.{any, eq => eqTo}
 import org.mockito.MockitoSugar.{
@@ -646,7 +648,10 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       )
       when(app.iconikAssetClient.getAsset(asset.id, app.iconikCredentials))
         .thenReturn(Future.successful(Right(Some(asset))))
-      when(app.iconikAssetAtomStore.getOrClaim(eqTo(asset.id), any[String]))
+      when(
+        app.iconikAssetAtomStore
+          .getOrClaim(eqTo(asset.id), any[String], any[String])
+      )
         .thenReturn(Right(mapping))
       when(app.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
       val path = "/api/iconik/assets/asset-123/atom"
@@ -723,7 +728,11 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     when(app.iconikAssetClient.getAsset(uploadAsset.id, app.iconikCredentials))
       .thenReturn(Future.successful(Right(Some(uploadAsset))))
     when(
-      app.iconikAssetAtomStore.getOrClaim(eqTo(uploadAsset.id), any[String])
+      app.iconikAssetAtomStore.getOrClaim(
+        eqTo(uploadAsset.id),
+        any[String],
+        any[String]
+      )
     ).thenReturn(Right(mapping))
     when(app.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
     mapping
@@ -949,7 +958,10 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       IconikAssetAtom(asset.id, "atom-1", hmacInstant.toString)
     when(app.iconikAssetClient.getAsset(asset.id, app.iconikCredentials))
       .thenReturn(Future.successful(Right(Some(asset))))
-    when(app.iconikAssetAtomStore.getOrClaim(eqTo(asset.id), any[String]))
+    when(
+      app.iconikAssetAtomStore
+        .getOrClaim(eqTo(asset.id), any[String], any[String])
+    )
       .thenReturn(Right(mapping))
     when(app.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
     mapping
@@ -1066,5 +1078,138 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     status(
       route(app.application, atomIconikAssetRequest(app)).get
     ) shouldBe NOT_FOUND
+  }
+
+  it should "create the atom with the editorial title recorded on the mapping" in withApp {
+    app =>
+      val asset = IconikAsset(
+        "asset-123",
+        "clip.mp4",
+        zypeTitle = Some("Editorial title")
+      )
+      val mapping = givenCreatableAsset(app, asset)
+      when(
+        app.iconikAssetAtomStore
+          .getOrClaim(eqTo(asset.id), any[String], eqTo("Editorial title"))
+      ).thenReturn(Right(mapping.copy(syncedTitle = Some("Editorial title"))))
+
+      status(route(app.application, createRequest(asset.id)).get) shouldBe OK
+      val saved = ArgumentCaptor.forClass(classOf[Atom])
+      verify(app.preview).createAtom(saved.capture())
+      MediaAtom
+        .fromThrift(saved.getValue, MediaAtomPublishSettings("atom-1"))
+        .title shouldBe "Editorial title"
+  }
+
+  private val metadataPath = "/api/iconik/assets/asset-123/metadata"
+
+  private def metadataRequest =
+    FakeRequest(POST, metadataPath)
+      .withBody[JsValue](
+        Json.obj("data" -> Json.obj("asset_id" -> "asset-123"))
+      )
+      .withHeaders(hmacHeaders(path = metadataPath): _*)
+
+  private def givenExistingAtom(
+      app: TestComponents,
+      asset: IconikAsset,
+      atom: MediaAtom,
+      syncedTitle: Option[String]
+  ): Unit = {
+    val mapping = IconikAssetAtom(
+      asset.id,
+      atom.id,
+      hmacInstant.toString,
+      syncedTitle = syncedTitle
+    )
+    val publishSettingsStore = mock[MediaAtomPublishSettingsStore]
+    when(app.iconikAssetClient.getAsset(asset.id, app.iconikCredentials))
+      .thenReturn(Future.successful(Right(Some(asset))))
+    when(
+      app.iconikAssetAtomStore
+        .getOrClaim(eqTo(asset.id), any[String], any[String])
+    ).thenReturn(Right(mapping))
+    when(app.preview.getAtom(atom.id)).thenReturn(Right(atom.asThrift))
+    when(app.preview.updateAtom(any[Atom]))
+      .thenAnswer((updated: Atom) => Right(updated))
+    when(app.stores.mediaAtomPublishSettingsStore)
+      .thenReturn(publishSettingsStore)
+    when(publishSettingsStore.get(atom.id))
+      .thenReturn(MediaAtomPublishSettings(atom.id))
+    when(
+      app.iconikAssetAtomStore.recordSyncedTitle(any[String], any[String])
+    ).thenReturn(Right(()))
+  }
+
+  private val metadataAsset = IconikAsset(
+    "asset-123",
+    "clip.mp4",
+    externalId = Some("atom-1"),
+    durationMillis = Some(40000L),
+    zypeTitle = Some("Editorial title")
+  )
+  private val existingAtom = TestHelpers.emptyAppMediaAtom.copy(
+    id = "atom-1",
+    title = "clip.mp4",
+    publishSettings = MediaAtomPublishSettings("atom-1")
+  )
+
+  "POST /api/iconik/assets/:id/metadata" should "fill in the atom's title and duration" in withApp {
+    app =>
+      givenExistingAtom(app, metadataAsset, existingAtom, Some("clip.mp4"))
+
+      val result = route(app.application, metadataRequest).get
+      status(result) shouldBe OK
+      val saved = ArgumentCaptor.forClass(classOf[Atom])
+      verify(app.preview).updateAtom(saved.capture())
+      val updated = MediaAtom
+        .fromThrift(saved.getValue, MediaAtomPublishSettings("atom-1"))
+      updated.title shouldBe "Editorial title"
+      updated.duration shouldBe Some(40L)
+      verify(app.iconikAssetAtomStore)
+        .recordSyncedTitle("asset-123", "Editorial title")
+      verify(app.preview, never).createAtom(any[Atom])
+  }
+
+  it should "not overwrite a title edited in MAM" in withApp { app =>
+    givenExistingAtom(
+      app,
+      metadataAsset,
+      existingAtom.copy(title = "Edited in MAM", duration = Some(40L)),
+      Some("clip.mp4")
+    )
+
+    val result = route(app.application, metadataRequest).get
+    status(result) shouldBe OK
+    contentAsJson(result) shouldBe Json.obj("status" -> "no changes")
+    verify(app.preview, never).updateAtom(any[Atom])
+    verify(app.iconikAssetAtomStore, never)
+      .recordSyncedTitle(any[String], any[String])
+  }
+
+  it should "return 409 so the webhook is retried on a version conflict" in withApp {
+    app =>
+      givenExistingAtom(app, metadataAsset, existingAtom, Some("clip.mp4"))
+      when(app.preview.updateAtom(any[Atom]))
+        .thenReturn(Left(VersionConflictError(1L)))
+
+      status(route(app.application, metadataRequest).get) shouldBe CONFLICT
+      verify(app.iconikAssetAtomStore, never)
+        .recordSyncedTitle(any[String], any[String])
+  }
+
+  it should "return 502 when Iconik can't be reached" in withApp { app =>
+    when(app.iconikAssetClient.getAsset("asset-123", app.iconikCredentials))
+      .thenReturn(Future.successful(Left(IconikRequestFailure("boom", None))))
+
+    status(route(app.application, metadataRequest).get) shouldBe BAD_GATEWAY
+    verifyZeroInteractions(app.iconikAssetAtomStore)
+  }
+
+  it should "reject missing credentials" in withApp { app =>
+    val webhook = FakeRequest(POST, metadataPath)
+      .withBody[JsValue](Json.obj("data" -> Json.obj()))
+    status(route(app.application, webhook).get) shouldBe UNAUTHORIZED
+    verifyZeroInteractions(app.iconikAssetClient)
   }
 }

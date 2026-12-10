@@ -40,6 +40,7 @@ GET            /api/iconik/collections/:id/sync                  controllers.Ico
 POST           /api/iconik/collections/:id/sync                  controllers.IconikController.syncCollection(id, dryRun: Boolean = false)
 POST           /api/iconik/assets/:id/upload                    controllers.IconikController.uploadAsset(id)
 POST           /api/iconik/assets/:id/publications              controllers.IconikController.receivePublished(id)
+POST           /api/iconik/assets/:id/metadata                  controllers.IconikController.receiveMetadataUpdated(id)
 GET            /api/atoms/:id/iconik-publications               controllers.IconikController.getAtomPublications(id)
 GET            /api/atoms/:id/iconik-asset                      controllers.IconikController.getAtomIconikAsset(id)
 GET            /api/iconik/validate                              controllers.IconikValidationController.validateEntities()
