@@ -90,9 +90,14 @@ export const IconikProjectPicker = ({ video }: Props) => {
 
   const saveVideoUpdate = useCallback(
     (newIconikData: IconikData) =>
-      dispatch(saveVideo({ ...video, iconikData: newIconikData })).then(() =>
-        dispatch(getVideo(video.id))
-      ),
+      // Merge rather than replace, so fields the picker does not manage
+      // (masterPlaceholderId) survive a project change or clear.
+      dispatch(
+        saveVideo({
+          ...video,
+          iconikData: { ...video.iconikData, ...newIconikData }
+        })
+      ).then(() => dispatch(getVideo(video.id))),
     [dispatch, video]
   );
 

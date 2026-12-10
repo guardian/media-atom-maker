@@ -10,6 +10,7 @@ import com.gu.contentatom.thrift.{Atom, ContentAtomEvent, EventType}
 import com.gu.media.{Capi, MediaAtomMakerPermissionsProvider, Permissions}
 import com.gu.media.iconik.IconikSyncService
 import com.gu.media.model.{
+  IconikData,
   MediaAtom,
   MediaAtomPublishSettings,
   User => AtomUser
@@ -293,7 +294,8 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
 
     def assertCreated(
         req: FakeRequest[JsValue],
-        expectedUser: AtomUser
+        expectedUser: AtomUser,
+        expectedIconikData: Option[IconikData] = None
     ): Unit = {
       val result = route(application, req).get
       status(result) shouldBe CREATED
@@ -326,6 +328,7 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       atom.assets shouldBe Nil
       atom.activeVersion shouldBe None
       atom.duration shouldBe None
+      atom.iconikData shouldBe expectedIconikData
       assertNoExternalEffects()
     }
   }
@@ -347,6 +350,54 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
         AtomUser(serviceName, None, None)
       )
       verifyZeroInteractions(app.permissions)
+  }
+
+  it should "persist Iconik hierarchy and placeholder metadata supplied at creation" in withApp {
+    app =>
+      val iconikData = IconikData(
+        workingGroupId = Some("working-group-id"),
+        commissionId = Some("commission-id"),
+        projectId = Some("project-id"),
+        masterPlaceholderId = Some("placeholder-asset-id")
+      )
+      app.assertCreated(
+        request
+          .withBody[JsValue](
+            payload ++ Json.obj("iconikData" -> Json.toJson(iconikData))
+          )
+          .withHeaders(hmacHeaders(): _*),
+        AtomUser(serviceName, None, None),
+        Some(iconikData)
+      )
+  }
+
+  it should "accept partial Iconik metadata without a placeholder" in withApp {
+    app =>
+      app.assertCreated(
+        request
+          .withBody[JsValue](
+            payload ++ Json.obj(
+              "iconikData" -> Json.obj("projectId" -> "project-id")
+            )
+          )
+          .withHeaders(hmacHeaders(): _*),
+        AtomUser(serviceName, None, None),
+        Some(IconikData(None, None, Some("project-id"), None))
+      )
+  }
+
+  it should "reject malformed Iconik metadata without creating an atom" in withApp {
+    app =>
+      app.assertRejected(
+        request
+          .withBody[JsValue](
+            payload ++ Json.obj(
+              "iconikData" -> Json.obj("masterPlaceholderId" -> 123)
+            )
+          )
+          .withHeaders(hmacHeaders(): _*),
+        BAD_REQUEST
+      )
   }
 
   it should "accept a legacy English Sept date signed exactly as sent" in withApp {
