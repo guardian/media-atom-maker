@@ -72,3 +72,15 @@ export function getIconikPublications(atomId: string) {
     url: `/api/atoms/${encodeURIComponent(atomId)}/iconik-publications`
   });
 }
+
+export type IconikAssetLink = {
+  assetId: string;
+  url: string;
+};
+
+// Rejects with a 404 when the atom wasn't created from an Iconik asset
+export function getIconikAsset(atomId: string) {
+  return apiRequest<IconikAssetLink>({
+    url: `/api/atoms/${encodeURIComponent(atomId)}/iconik-asset`
+  });
+}

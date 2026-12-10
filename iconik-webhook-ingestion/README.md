@@ -20,6 +20,12 @@ Iconik) are logged and discarded.
 operations). MAM copies the asset's original file into a new self-hosted
 upload on the asset's atom, and ignores files it has already uploaded.
 
+Whenever MAM creates or finds the atom for an asset (`asset/create` and
+`file/update`), it sets the asset's `external_id` to the atom ID and its
+`external_link` to the atom's MAM URL, unless `external_id` already matches. If
+this fails, `asset/create` returns 502 so the message is retried, while
+`file/update` carries on with the upload.
+
 `asset/publish` fires when an asset is published to a social platform from
 Iconik. MAM fetches the asset's publications from Iconik and stores them
 against the asset.

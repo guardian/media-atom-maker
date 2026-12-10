@@ -117,7 +117,13 @@ object IconikPublication {
   implicit val writes: OWrites[IconikPublication] = Json.writes
 }
 
-case class IconikAsset(id: String, title: String, files: List[IconikFile] = Nil)
+case class IconikAsset(
+    id: String,
+    title: String,
+    files: List[IconikFile] = Nil,
+    externalId: Option[String] = None,
+    externalLink: Option[String] = None
+)
 
 object IconikAsset {
   implicit val reads: Reads[IconikAsset] = Reads { json =>
@@ -127,7 +133,9 @@ object IconikAsset {
       files <- (json \ "files")
         .validateOpt[List[IconikFile]]
         .map(_.getOrElse(Nil))
-    } yield IconikAsset(id, title, files)
+      externalId <- (json \ "external_id").validateOpt[String]
+      externalLink <- (json \ "external_link").validateOpt[String]
+    } yield IconikAsset(id, title, files, externalId, externalLink)
   }
 }
 

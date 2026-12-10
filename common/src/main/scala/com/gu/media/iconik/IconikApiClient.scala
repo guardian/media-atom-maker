@@ -21,6 +21,14 @@ trait IconikAssetClient {
       assetId: String,
       credentials: IconikCredentials
   ): Future[Either[IconikRequestFailure, Option[IconikAsset]]]
+
+  /** Records the atom on the Iconik asset so editors can navigate to it */
+  def setExternalReference(
+      assetId: String,
+      externalId: String,
+      externalLink: String,
+      credentials: IconikCredentials
+  ): Future[Either[IconikRequestFailure, Unit]]
 }
 
 trait IconikFileClient {
@@ -215,6 +223,42 @@ class IconikApiClient(
           )
         )
       }
+
+  override def setExternalReference(
+      assetId: String,
+      externalId: String,
+      externalLink: String,
+      credentials: IconikCredentials
+  ): Future[Either[IconikRequestFailure, Unit]] = {
+    val encodedAssetId = URLEncoder.encode(assetId, UTF_8).replace("+", "%20")
+    wsClient
+      .url(s"$baseUrl/API/assets/v1/assets/$encodedAssetId/")
+      .addHttpHeaders(
+        "App-ID" -> credentials.appId,
+        "Auth-Token" -> credentials.token,
+        "Accept" -> "application/json"
+      )
+      .patch(
+        Json.obj("external_id" -> externalId, "external_link" -> externalLink)
+      )
+      .map { response =>
+        if (response.status >= 200 && response.status < 300) Right(())
+        else
+          Left(
+            IconikRequestFailure(
+              s"Iconik returned HTTP ${response.status} when setting the external reference of asset $assetId"
+            )
+          )
+      }
+      .recover { case NonFatal(error) =>
+        Left(
+          IconikRequestFailure(
+            s"Failed to set the external reference of Iconik asset $assetId",
+            Some(error)
+          )
+        )
+      }
+  }
 
   override def getCollection(
       entityId: String,

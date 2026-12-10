@@ -195,6 +195,14 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     val iconikPublicationClient = mock[IconikPublicationClient]
 
     when(stores.iconikAssetAtomStore).thenReturn(iconikAssetAtomStore)
+    when(
+      iconikAssetClient.setExternalReference(
+        any[String],
+        any[String],
+        any[String],
+        any[IconikCredentials]
+      )
+    ).thenReturn(Future.successful(Right(())))
     when(stores.preview).thenReturn(preview)
     when(stores.published).thenReturn(published)
     when(stores.previewPublisher).thenReturn(previewPublisher)
@@ -931,5 +939,132 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
         "publications" -> Json.arr(),
         "updatedAt" -> JsNull
       )
+  }
+
+  private def givenCreatableAsset(
+      app: TestComponents,
+      asset: IconikAsset
+  ): IconikAssetAtom = {
+    val mapping =
+      IconikAssetAtom(asset.id, "atom-1", hmacInstant.toString)
+    when(app.iconikAssetClient.getAsset(asset.id, app.iconikCredentials))
+      .thenReturn(Future.successful(Right(Some(asset))))
+    when(app.iconikAssetAtomStore.getOrClaim(eqTo(asset.id), any[String]))
+      .thenReturn(Right(mapping))
+    when(app.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
+    mapping
+  }
+
+  private def createRequest(assetId: String) = {
+    val path = s"/api/iconik/assets/$assetId/atom"
+    FakeRequest(POST, path)
+      .withBody[JsValue](Json.obj("data" -> Json.obj("asset_id" -> assetId)))
+      .withHeaders(hmacHeaders(path = path): _*)
+  }
+
+  "Linking an Iconik asset to its atom" should "set the asset's external reference on create" in withApp {
+    app =>
+      givenCreatableAsset(app, IconikAsset("asset-123", "Iconik video"))
+
+      status(route(app.application, createRequest("asset-123")).get) shouldBe OK
+      verify(app.iconikAssetClient).setExternalReference(
+        "asset-123",
+        "atom-1",
+        "https://mam.example.test/videos/atom-1",
+        app.iconikCredentials
+      )
+  }
+
+  it should "not write to Iconik when the asset already points at the atom" in withApp {
+    app =>
+      givenCreatableAsset(
+        app,
+        IconikAsset("asset-123", "Iconik video", externalId = Some("atom-1"))
+      )
+
+      status(route(app.application, createRequest("asset-123")).get) shouldBe OK
+      verify(app.iconikAssetClient, never).setExternalReference(
+        any[String],
+        any[String],
+        any[String],
+        any[IconikCredentials]
+      )
+  }
+
+  it should "fail the create webhook so it is retried when linking fails" in withApp {
+    app =>
+      givenCreatableAsset(app, IconikAsset("asset-123", "Iconik video"))
+      when(
+        app.iconikAssetClient.setExternalReference(
+          any[String],
+          any[String],
+          any[String],
+          any[IconikCredentials]
+        )
+      ).thenReturn(Future.successful(Left(IconikRequestFailure("boom"))))
+
+      status(
+        route(app.application, createRequest("asset-123")).get
+      ) shouldBe BAD_GATEWAY
+  }
+
+  it should "still upload the file when linking fails" in withApp { app =>
+    givenMappedAsset(app)
+    when(
+      app.iconikAssetClient.setExternalReference(
+        any[String],
+        any[String],
+        any[String],
+        any[IconikCredentials]
+      )
+    ).thenReturn(Future.successful(Left(IconikRequestFailure("boom"))))
+    when(
+      app.iconikAssetAtomStore.claimFileUpload(uploadAsset.id, closedFile.id)
+    ).thenReturn(Right(false))
+
+    status(route(app.application, uploadRequest).get) shouldBe OK
+    verify(app.iconikAssetClient).setExternalReference(
+      eqTo(uploadAsset.id),
+      any[String],
+      any[String],
+      eqTo(app.iconikCredentials)
+    )
+  }
+
+  private def atomIconikAssetRequest(app: TestComponents) =
+    app
+      .browserRequest()
+      .withMethod(GET)
+      .withTarget(
+        RequestTarget(
+          "/api/atoms/atom-1/iconik-asset",
+          "/api/atoms/atom-1/iconik-asset",
+          Map.empty
+        )
+      )
+
+  "GET /api/atoms/:id/iconik-asset" should "return the atom's Iconik asset link" in withApp {
+    app =>
+      when(app.iconikAssetAtomStore.getByAtomId("atom-1")).thenReturn(
+        Right(
+          Some(IconikAssetAtom("asset-123", "atom-1", hmacInstant.toString))
+        )
+      )
+
+      val result = route(app.application, atomIconikAssetRequest(app)).get
+      status(result) shouldBe OK
+      contentAsJson(result) shouldBe Json.obj(
+        "assetId" -> "asset-123",
+        "url" -> "https://app.iconik.io/asset/asset-123"
+      )
+  }
+
+  it should "return 404 for atoms without an Iconik asset" in withApp { app =>
+    when(app.iconikAssetAtomStore.getByAtomId("atom-1"))
+      .thenReturn(Right(None))
+
+    status(
+      route(app.application, atomIconikAssetRequest(app)).get
+    ) shouldBe NOT_FOUND
   }
 }
