@@ -160,6 +160,24 @@ describe('handler', () => {
     );
   });
 
+  it('routes publish webhooks without data.asset_id using object_id', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    const body = JSON.stringify({
+      event_type: 'assets',
+      object_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
+      operation: 'publish',
+      data: {}
+    });
+
+    await expect(
+      handler({ Records: [record('publish', body, 'asset/publish')] })
+    ).resolves.toEqual({ batchItemFailures: [] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/publications',
+      expect.objectContaining({ method: 'POST', body })
+    );
+  });
+
   it.each([
     ['missing data', '{}', 'asset/create', 'missing or invalid data.asset_id'],
     [
@@ -169,10 +187,10 @@ describe('handler', () => {
       'missing or invalid data.asset_id'
     ],
     [
-      'publish without asset_id',
+      'publish without an asset ID',
       '{"data":{}}',
       'asset/publish',
-      'missing or invalid data.asset_id'
+      'missing or invalid data.asset_id or object_id'
     ],
     [
       'file without asset_id',
@@ -196,7 +214,8 @@ describe('handler', () => {
       JSON.stringify({
         message: `Discarding webhook: ${reason}`,
         sqsMessageId: 'bad',
-        webhookType
+        webhookType,
+        payload: JSON.parse(body) as unknown
       })
     );
   });
