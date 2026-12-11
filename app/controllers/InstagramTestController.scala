@@ -5,6 +5,7 @@ import com.gu.media.model.MediaAtom
 import com.gu.media.util.MediaAtomHelpers
 import com.gu.pandahmac.HMACAuthActions
 import data.{DataStores, UnpackedDataStores}
+import model.commands.CommandExceptions.commandExceptionAsResult
 import play.api.libs.json.Json
 import play.api.mvc.{Action, AnyContent, BaseController, ControllerComponents}
 import util.InstagramClient
@@ -36,24 +37,28 @@ class InstagramTestController(
           )
         )
       case Some(client) =>
-        val atom = MediaAtom.fromThrift(
-          getPreviewAtom(atomId),
-          stores.mediaAtomPublishSettingsStore.get(atomId)
-        )
+        try {
+          val atom = MediaAtom.fromThrift(
+            getPreviewAtom(atomId),
+            stores.mediaAtomPublishSettingsStore.get(atomId)
+          )
 
-        MediaAtomHelpers.findActiveSelfHostedAsset(atom, "video/mp4") match {
-          case None =>
-            Future.successful(
-              BadRequest("The atom has no active self-hosted mp4 asset")
-            )
-          case Some(asset) =>
-            client
-              .publishReel(asset.id, atom.title)
-              .map(result => Ok(result))
-              .recover { case NonFatal(e) =>
-                log.error(s"Instagram publish failed for atom $atomId", e)
-                BadGateway(Json.obj("error" -> e.getMessage))
-              }
+          MediaAtomHelpers.findActiveSelfHostedAsset(atom, "video/mp4") match {
+            case None =>
+              Future.successful(
+                BadRequest("The atom has no active self-hosted mp4 asset")
+              )
+            case Some(asset) =>
+              client
+                .publishReel(asset.id, atom.title)
+                .map(result => Ok(result))
+                .recover { case NonFatal(e) =>
+                  log.error(s"Instagram publish failed for atom $atomId", e)
+                  BadGateway(Json.obj("error" -> e.getMessage))
+                }
+          }
+        } catch {
+          commandExceptionAsResult.andThen(Future.successful(_))
         }
     }
   }
