@@ -275,6 +275,21 @@ class MediaAtomMaker(context: Context)
     controllerComponents
   )
 
+  private val instagramClient = for {
+    token <- sys.env.get("INSTAGRAM_ACCESS_TOKEN")
+    userId <- sys.env.get("INSTAGRAM_USER_ID")
+  } yield new InstagramClient(
+    wsClient,
+    InstagramCredentials(token, userId),
+    actorSystem
+  )
+  private val instagramTestController = new InstagramTestController(
+    hmacAuthActions,
+    stores,
+    instagramClient,
+    controllerComponents
+  )
+
   private val videoApp = new VideoUIApp(
     hmacAuthActions,
     configuration,
@@ -293,6 +308,7 @@ class MediaAtomMaker(context: Context)
     httpErrorHandler,
     api,
     plutoController,
+    instagramTestController,
     iconikController,
     iconikValidationController,
     uploads,
