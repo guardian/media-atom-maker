@@ -110,6 +110,54 @@ object IconikAssetVersion {
     versions.maxByOption(_.dateCreated.toInstant.toEpochMilli)
 }
 
+// A post of an asset to an off-platform destination, e.g. TikTok
+case class IconikPublication(
+    id: String,
+    destinationType: Option[String],
+    destinationName: Option[String],
+    publishedAt: Option[String],
+    status: Option[String],
+    // Iconik doesn't say which version of the asset was published, so this is
+    // inferred from the publish time. See `withPossibleVersion`.
+    possibleVersionId: Option[String] = None
+)
+
+object IconikPublication {
+  implicit val reads: Reads[IconikPublication] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      destinationType <- (json \ "destination_type").validateOpt[String]
+      destinationName <- (json \ "destination_name").validateOpt[String]
+      publishedAt <- (json \ "date_published_at").validateOpt[String]
+      status <- (json \ "publication_status").validateOpt[String]
+    } yield IconikPublication(
+      id,
+      destinationType,
+      destinationName,
+      publishedAt,
+      status
+    )
+  }
+
+  implicit val writes: OWrites[IconikPublication] = Json.writes
+
+  // The most recent version created at or before the time of publication
+  def withPossibleVersion(
+      publication: IconikPublication,
+      versions: List[IconikAssetVersion]
+  ): IconikPublication = {
+    val publishedAt = publication.publishedAt.flatMap(value =>
+      Try(OffsetDateTime.parse(value)).toOption
+    )
+    val possibleVersion = publishedAt.flatMap(at =>
+      versions
+        .filterNot(_.dateCreated.isAfter(at))
+        .maxByOption(_.dateCreated)
+    )
+    publication.copy(possibleVersionId = possibleVersion.map(_.id))
+  }
+}
+
 case class IconikAssetResponse(
     id: String,
     title: String,
@@ -136,6 +184,7 @@ object IconikAssetResponse {
         .view
         .mapValues(_.flatMap(_.asOpt[String]))
         .toMap
+      // Versions that can't be read are skipped rather than failing the asset
       versions = (json \ "versions")
         .asOpt[List[JsValue]]
         .getOrElse(Nil)

@@ -8,6 +8,18 @@
   border-collapse: collapse;
   border: 1px solid $color700Grey;
 
+  &--full-width {
+    width: 100%;
+    margin: 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+
+    th {
+      font-size: 14px;
+    }
+  }
+
   &__header-row {
     background-color: $color600Grey;
     color: $color300Grey;
