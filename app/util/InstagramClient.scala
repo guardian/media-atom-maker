@@ -36,7 +36,7 @@ class InstagramClient(
     post(
       s"${credentials.userId}/media",
       Map(
-        "media_type" -> "VIDEO",
+        "media_type" -> "REELS",
         "video_url" -> videoUrl,
         "caption" -> caption
       )
