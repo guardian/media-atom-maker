@@ -20,6 +20,7 @@ import { InstagramTab, InstagramTabPanel } from './tabs/Instagram';
 import { ManagementTab, ManagementTabPanel } from './tabs/Management';
 import { PlutoTab, PlutoTabPanel } from './tabs/Pluto';
 import { TargetingTab, TargetingTabPanel } from './tabs/Targeting';
+import { TikTokTab, TikTokTabPanel } from './tabs/TikTok';
 import { UsageTab, UsageTabPanel } from './tabs/Usage';
 import { WorkflowTab, WorkflowTabPanel } from './tabs/Workflow';
 import {
@@ -387,6 +388,7 @@ class VideoDisplay extends React.Component<Props, State> {
           <ManagementTab disabled={videoEditOpen} />
           <IconikTab disabled={videoEditOpen} />
           <InstagramTab disabled={videoEditOpen} />
+          <TikTokTab disabled={videoEditOpen} />
           <PlutoTab disabled={videoEditOpen} />
         </TabList>
         <FurnitureTabPanel
@@ -507,6 +509,7 @@ class VideoDisplay extends React.Component<Props, State> {
         <ManagementTabPanel video={video} updateVideo={this.updateVideo} />
         <IconikTabPanel video={video} />
         <InstagramTabPanel video={video} />
+        <TikTokTabPanel video={video} />
         <PlutoTabPanel video={video} />
       </Tabs>
     );

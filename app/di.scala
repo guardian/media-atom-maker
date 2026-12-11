@@ -290,6 +290,18 @@ class MediaAtomMaker(context: Context)
     controllerComponents
   )
 
+  private val tiktokClient = sys.env
+    .get("TIKTOK_ACCESS_TOKEN")
+    .map(token =>
+      new TikTokClient(wsClient, TikTokCredentials(token), actorSystem)
+    )
+  private val tiktokTestController = new TikTokTestController(
+    hmacAuthActions,
+    stores,
+    tiktokClient,
+    controllerComponents
+  )
+
   private val videoApp = new VideoUIApp(
     hmacAuthActions,
     configuration,
@@ -309,6 +321,7 @@ class MediaAtomMaker(context: Context)
     api,
     plutoController,
     instagramTestController,
+    tiktokTestController,
     iconikController,
     iconikValidationController,
     uploads,
