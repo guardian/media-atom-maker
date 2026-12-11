@@ -5,9 +5,30 @@ import { getWords, isTooLong } from './richtext/utils/richTextHelpers';
 import { RichTextEditor } from './RichTextEditor';
 
 const ALLOWED_TAGS = new Set([
-  'A', 'B', 'BLOCKQUOTE', 'BR', 'CITE', 'CODE', 'DD', 'DL', 'DT',
-  'EM', 'I', 'LI', 'OL', 'P', 'PRE', 'Q', 'SMALL', 'SPAN',
-  'STRIKE', 'STRONG', 'SUB', 'SUP', 'U', 'UL'
+  'A',
+  'B',
+  'BLOCKQUOTE',
+  'BR',
+  'CITE',
+  'CODE',
+  'DD',
+  'DL',
+  'DT',
+  'EM',
+  'I',
+  'LI',
+  'OL',
+  'P',
+  'PRE',
+  'Q',
+  'SMALL',
+  'SPAN',
+  'STRIKE',
+  'STRONG',
+  'SUB',
+  'SUP',
+  'U',
+  'UL'
 ]);
 
 function sanitizeHtml(html: string): string {
@@ -148,7 +169,9 @@ export default class RichTextField extends React.Component<
       return (
         <div
           className="details-list__field details-list__field-with-content"
-          dangerouslySetInnerHTML={{ __html: sanitizeHtml(this.props.fieldValue) }}
+          dangerouslySetInnerHTML={{
+            __html: sanitizeHtml(this.props.fieldValue)
+          }}
         />
       );
     }
