@@ -41,6 +41,9 @@ POST           /api/iconik/collections/:id/sync                  controllers.Ico
 POST           /api/iconik/assets/:id/atom                      controllers.IconikAssetController.createAtomFromAsset(id)
 POST           /api/iconik/assets/:assetId/:atomId/upload       controllers.IconikAssetController.uploadFile(assetId, atomId)
 GET            /api/iconik/assets/:assetId/publications         controllers.IconikAssetController.getPublications(assetId)
+POST           /api/instagram/atoms/:atomId/containers          controllers.InstagramController.createContainer(atomId)
+GET            /api/instagram/containers/:containerId           controllers.InstagramController.getContainer(containerId)
+POST           /api/instagram/containers/:containerId/publish   controllers.InstagramController.publish(containerId)
 GET            /api/iconik/validate                              controllers.IconikValidationController.validateEntities()
 # helpful redirect for gustaf/teleporter
 GET            /videos/:id/open-in-iconik                       controllers.IconikController.openInIconik(id)
