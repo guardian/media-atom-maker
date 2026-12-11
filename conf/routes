@@ -26,6 +26,7 @@ GET            /api/pluto/projects/:id                          controllers.Plut
 POST           /api/pluto/resend/:id                            controllers.PlutoController.resendAtomMessage(id)
 
 POST           /api/instagram/test/:atomId                      controllers.InstagramTestController.publish(atomId)
+GET            /api/instagram/test/:atomId                      controllers.InstagramTestController.status(atomId)
 
 GET            /api/iconik/commissions                          controllers.IconikController.getCommissions()
 GET            /api/iconik/commissions/:id                      controllers.IconikController.getCommission(id)

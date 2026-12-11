@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Tab, TabPanel } from 'react-tabs';
 import {
-  InstagramPostResult,
+  getInstagramPostStatus,
+  InstagramPostStatus,
   postToInstagram
 } from '../../../services/InstagramApi';
 import type { Video } from '../../../services/VideosApi';
 
 const captionLimit = 2200;
+const pollIntervalMs = 5000;
 
 export const InstagramTab = ({ disabled, ...rest }: { disabled: boolean }) => (
   <Tab disabled={disabled} {...rest}>
@@ -16,11 +18,11 @@ export const InstagramTab = ({ disabled, ...rest }: { disabled: boolean }) => (
 
 InstagramTab.tabsRole = Tab.tabsRole;
 
-type PostState =
-  | { status: 'idle' }
-  | { status: 'posting' }
-  | { status: 'posted'; result: InstagramPostResult }
-  | { status: 'failed'; message: string };
+type PostState = { status: 'idle' } | InstagramPostStatus;
+
+const errorMessage = async (error: unknown) =>
+  (error instanceof Response && (await error.text())) ||
+  'Failed to post to Instagram';
 
 export const InstagramTabPanel = ({ video, ...rest }: { video: Video }) => {
   const [caption, setCaption] = useState(video.title);
@@ -33,17 +35,31 @@ export const InstagramTabPanel = ({ video, ...rest }: { video: Video }) => {
       asset.version === video.activeVersion
   );
 
+  // Instagram processes the video in the background, so the status is polled
+  // until the post is published or has failed. A 404 means nothing was started.
+  useEffect(() => {
+    if (state.status !== 'idle' && state.status !== 'processing') {
+      return;
+    }
+    const refresh = () =>
+      getInstagramPostStatus(video.id)
+        .then(setState)
+        .catch(() => undefined);
+    if (state.status === 'idle') {
+      refresh();
+      return;
+    }
+    const timer = setInterval(refresh, pollIntervalMs);
+    return () => clearInterval(timer);
+  }, [video.id, state.status]);
+
   const post = () => {
-    setState({ status: 'posting' });
+    setState({ status: 'processing' });
     postToInstagram(video.id, caption)
-      .then(result => setState({ status: 'posted', result }))
-      .catch(async error => {
-        const body = error instanceof Response ? await error.text() : '';
-        setState({
-          status: 'failed',
-          message: body || 'Failed to post to Instagram'
-        });
-      });
+      .then(setState)
+      .catch(async error =>
+        setState({ status: 'failed', error: await errorMessage(error) })
+      );
   };
 
   return (
@@ -80,13 +96,13 @@ export const InstagramTabPanel = ({ video, ...rest }: { video: Video }) => {
 
           <button
             className="btn"
-            disabled={!mp4 || state.status === 'posting'}
+            disabled={!mp4 || state.status === 'processing'}
             onClick={post}
           >
-            {state.status === 'posting' ? 'Posting…' : 'Post to Instagram'}
+            {state.status === 'processing' ? 'Posting…' : 'Post to Instagram'}
           </button>
 
-          {state.status === 'posting' && (
+          {state.status === 'processing' && (
             <p className="details-list__field">
               Instagram is processing the video, which can take a few minutes.
             </p>
@@ -95,16 +111,16 @@ export const InstagramTabPanel = ({ video, ...rest }: { video: Video }) => {
             <p className="details-list__field">
               Posted:{' '}
               <a
-                href={state.result.permalink}
+                href={state.permalink}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                {state.result.permalink}
+                {state.permalink}
               </a>
             </p>
           )}
           {state.status === 'failed' && (
-            <p className="details-list__field">{state.message}</p>
+            <p className="details-list__field">{state.error}</p>
           )}
         </div>
       </div>

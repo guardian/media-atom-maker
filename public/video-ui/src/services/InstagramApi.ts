@@ -1,12 +1,12 @@
 import { apiRequest } from './apiRequest';
 
-export type InstagramPostResult = {
-  id: string;
-  permalink: string;
-};
+export type InstagramPostStatus =
+  | { status: 'processing' }
+  | { status: 'posted'; permalink: string }
+  | { status: 'failed'; error: string };
 
 export function postToInstagram(atomId: string, caption: string) {
-  return apiRequest<InstagramPostResult, { caption: string }>({
+  return apiRequest<InstagramPostStatus, { caption: string }>({
     url: `/api/instagram/test/${atomId}`,
     method: 'post',
     headers: {
@@ -14,5 +14,11 @@ export function postToInstagram(atomId: string, caption: string) {
       'Csrf-Token': (window as any).guardian.csrf.token
     },
     data: { caption }
+  });
+}
+
+export function getInstagramPostStatus(atomId: string) {
+  return apiRequest<InstagramPostStatus>({
+    url: `/api/instagram/test/${atomId}`
   });
 }
