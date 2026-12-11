@@ -16,6 +16,7 @@ import { isVideoPublished } from '../../util/isVideoPublished';
 import VideoUtils from '../../util/video';
 import { FurnitureTab, FurnitureTabPanel } from './tabs/Furniture';
 import { IconikTab, IconikTabPanel } from './tabs/Iconik';
+import { InstagramTab, InstagramTabPanel } from './tabs/Instagram';
 import { ManagementTab, ManagementTabPanel } from './tabs/Management';
 import { PlutoTab, PlutoTabPanel } from './tabs/Pluto';
 import { TargetingTab, TargetingTabPanel } from './tabs/Targeting';
@@ -385,6 +386,7 @@ class VideoDisplay extends React.Component<Props, State> {
           <TargetingTab disabled={videoEditOpen} />
           <ManagementTab disabled={videoEditOpen} />
           <IconikTab disabled={videoEditOpen} />
+          <InstagramTab disabled={videoEditOpen} />
           <PlutoTab disabled={videoEditOpen} />
         </TabList>
         <FurnitureTabPanel
@@ -504,6 +506,7 @@ class VideoDisplay extends React.Component<Props, State> {
         <TargetingTabPanel video={video} />
         <ManagementTabPanel video={video} updateVideo={this.updateVideo} />
         <IconikTabPanel video={video} />
+        <InstagramTabPanel video={video} />
         <PlutoTabPanel video={video} />
       </Tabs>
     );

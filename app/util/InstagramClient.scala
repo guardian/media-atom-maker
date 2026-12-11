@@ -21,7 +21,7 @@ class InstagramClient(
 
   // Instagram processes the video asynchronously, so the container has to reach
   // FINISHED before it can be published.
-  def publishReel(videoUrl: String, caption: String): Future[JsValue] =
+  def publishVideo(videoUrl: String, caption: String): Future[JsValue] =
     for {
       containerId <- createContainer(videoUrl, caption)
       _ <- waitUntilFinished(containerId, maxStatusChecks)
@@ -36,7 +36,7 @@ class InstagramClient(
     post(
       s"${credentials.userId}/media",
       Map(
-        "media_type" -> "REELS",
+        "media_type" -> "VIDEO",
         "video_url" -> videoUrl,
         "caption" -> caption
       )
