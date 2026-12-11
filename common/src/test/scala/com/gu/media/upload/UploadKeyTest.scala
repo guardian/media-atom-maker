@@ -34,6 +34,19 @@ class UploadKeyTest extends AnyFlatSpec with Matchers {
     ).toString shouldBe "my-folder/123xyz/complete"
   }
 
+  "SubtitleUploadKey" should "isolate subtitles from complete and part keys" in {
+    SubtitleUploadKey(
+      "my-folder",
+      id = "123xyz",
+      filename = "complete"
+    ).toString shouldBe "my-folder/123xyz/subtitles/complete"
+    SubtitleUploadKey(
+      "my-folder",
+      id = "123xyz",
+      filename = "parts/0"
+    ).toString shouldBe "my-folder/123xyz/subtitles/0"
+  }
+
   "TranscoderOutputKey" should "combine prefix, title, id and extension" in {
     TranscoderOutputKey(
       "my-prefix",

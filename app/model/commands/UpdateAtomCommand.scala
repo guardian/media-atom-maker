@@ -23,6 +23,8 @@ import com.gu.media.model.{
 }
 import com.gu.media.upload.PlutoUploadActions
 import com.gu.media.util.MediaAtomImplicits
+import org.jsoup.Jsoup
+import org.jsoup.safety.Safelist
 import com.gu.pandomainauth.model.{User => PandaUser}
 import data.DataStores
 import model.commands.CommandExceptions._
@@ -111,7 +113,11 @@ case class UpdateAtomCommand(
       expiry = updateIfChanged(expiry, existingChangeDetails.expiry)
     )
 
-    val newAtom = atom.copy(contentChangeDetails = details)
+    val newAtom = atom.copy(
+      description = atom.description.map(Jsoup.clean(_, Safelist.basic())),
+      trailText = atom.trailText.map(Jsoup.clean(_, Safelist.basic())),
+      contentChangeDetails = details
+    )
     val thrift: Atom = newAtom.asThrift
     val newAtomAsJson = AtomSerializer.toJson(thrift)
 

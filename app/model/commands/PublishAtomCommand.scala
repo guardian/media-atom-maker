@@ -139,11 +139,18 @@ case class PublishAtomCommand(
       previewAtom: MediaAtom,
       maybePublishedAtom: Option[MediaAtom]
   ): PrivacyStatus = {
-    val atomToTakePrivacyStatusFrom =
-      if (userCanMakeVideoPublic(previewAtom, user)) previewAtom
-      else maybePublishedAtom.getOrElse(previewAtom)
-
-    atomToTakePrivacyStatusFrom.privacyStatus.getOrElse(PrivacyStatus.Unlisted)
+    if (userCanMakeVideoPublic(previewAtom, user)) {
+      previewAtom.privacyStatus.getOrElse(PrivacyStatus.Unlisted)
+    } else {
+      maybePublishedAtom
+        .flatMap(_.privacyStatus)
+        .getOrElse(
+          previewAtom.privacyStatus match {
+            case Some(PrivacyStatus.Public) | None => PrivacyStatus.Unlisted
+            case Some(status)                      => status
+          }
+        )
+    }
   }
 
   private def userCanMakeVideoPublic(

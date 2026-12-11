@@ -25,7 +25,14 @@ object Upload {
   // We want 100MB chunks to upload in a single lambda invocation
   val oneHundredMegabytes: Long = 100 * 1024 * 1024
 
+  // Matches S3's 10,000-part limit so chunk list allocation stays bounded
+  val MaxUploadSizeBytes: Long = 10000L * oneHundredMegabytes
+
   def calculateChunks(size: Long): List[(Long, Long)] = {
+    require(
+      size > 0 && size <= MaxUploadSizeBytes,
+      s"Upload size must be between 1 and $MaxUploadSizeBytes bytes"
+    )
     chunksOfExactly(oneHundredMegabytes, size) match {
       case (bigChunks, 0) =>
         bigChunks

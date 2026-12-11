@@ -21,6 +21,20 @@ case class CompleteUploadKey(folder: String, id: String) {
   override def toString = s"$folder/$id/complete"
 }
 
+case class SubtitleUploadKey(folder: String, id: String, filename: String) {
+  private val baseName =
+    Option(java.nio.file.Paths.get(filename).getFileName)
+      .map(_.toString)
+      .getOrElse("subtitle")
+  private val safeFilename =
+    TranscoderOutputKey.stripSpecialCharsInFilename(baseName) match {
+      case "" | "." | ".." => "subtitle"
+      case name            => name
+    }
+  // Isolate subtitles from video chunks (parts/*) and assembled video (complete)
+  override def toString = s"$folder/$id/subtitles/$safeFilename"
+}
+
 case class TranscoderOutputKey(
     prefix: String,
     title: String,

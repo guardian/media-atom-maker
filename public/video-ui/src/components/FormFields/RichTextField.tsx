@@ -4,6 +4,41 @@ import { EditorConfig } from './richtext/config';
 import { getWords, isTooLong } from './richtext/utils/richTextHelpers';
 import { RichTextEditor } from './RichTextEditor';
 
+const ALLOWED_TAGS = new Set([
+  'A', 'B', 'BLOCKQUOTE', 'BR', 'CITE', 'CODE', 'DD', 'DL', 'DT',
+  'EM', 'I', 'LI', 'OL', 'P', 'PRE', 'Q', 'SMALL', 'SPAN',
+  'STRIKE', 'STRONG', 'SUB', 'SUP', 'U', 'UL'
+]);
+
+function sanitizeHtml(html: string): string {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const walk = (node: Element) => {
+    Array.from(node.children).forEach(child => {
+      if (!ALLOWED_TAGS.has(child.tagName)) {
+        child.replaceWith(doc.createTextNode(child.textContent || ''));
+        return;
+      }
+      Array.from(child.attributes).forEach(attr => {
+        if (child.tagName === 'A' && attr.name === 'href') {
+          try {
+            const url = new URL(attr.value, window.location.origin);
+            if (!['http:', 'https:', 'mailto:'].includes(url.protocol)) {
+              child.removeAttribute(attr.name);
+            }
+          } catch {
+            child.removeAttribute(attr.name);
+          }
+        } else {
+          child.removeAttribute(attr.name);
+        }
+      });
+      walk(child);
+    });
+  };
+  walk(doc.body);
+  return doc.body.innerHTML;
+}
+
 type EditorState = {
   wordCount: number;
   isTooLong?: boolean;
@@ -113,7 +148,7 @@ export default class RichTextField extends React.Component<
       return (
         <div
           className="details-list__field details-list__field-with-content"
-          dangerouslySetInnerHTML={{ __html: this.props.fieldValue }}
+          dangerouslySetInnerHTML={{ __html: sanitizeHtml(this.props.fieldValue) }}
         />
       );
     }
