@@ -1,5 +1,4 @@
 const crypto = require('crypto');
-const url = require('url');
 
 class HMACRequest {
   constructor ({secret}) {
@@ -7,7 +6,7 @@ class HMACRequest {
   }
 
   _getToken (remoteUrl, date) {
-    const urlPath = url.parse(remoteUrl).pathname;
+    const urlPath = new URL(remoteUrl).pathname;
     const content = [date, urlPath].join('\n');
 
     const hmac = crypto.createHmac('sha256', this.secret);

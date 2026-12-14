@@ -1,5 +1,5 @@
 java corretto-21
-nodejs 22
+nodejs 26
 npm:yarn 1
 sbt 1
 aqua:aws/aws-cli 2
