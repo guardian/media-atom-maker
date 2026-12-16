@@ -18,22 +18,24 @@ payload and discarded.
 
 Asset create and file update messages, including messages already in SQS, are
 logged and discarded rather than forwarded or retried. The API Gateway paths
-remain available during the transition. Until MAM's publish handler is
-updated, publishing does not create an atom or start a file upload. Metadata
-updates can still create an atom before publication.
+remain available during the transition.
 
 `asset/update` is for an Iconik webhook on assets with the `entity` and
 `metadata` realms (update operation). Renaming an asset is an `entity` update,
-so without that realm title changes never reach MAM. For `asset/update` and `asset/publish`, the asset ID is
-taken from `data.asset_id`, falling back to the top-level `object_id`. MAM fetches the asset and fills in the atom's title
-(from the asset title) and duration. It only
-replaces the title if it hasn't been edited in MAM since it was last set from
-Iconik, and only sets the duration if the atom has none. If nothing changes,
-MAM does not write to the atom.
+so without that realm title changes never reach MAM. For `asset/update` and
+`asset/publish`, the asset ID is taken from `data.asset_id`, falling back to
+the top-level `object_id`. Metadata updates do not create an atom for an
+unmapped asset. MAM fills in an existing atom's title and duration from Iconik;
+it only replaces the title if it hasn't been edited in MAM since it was last
+set from Iconik, and only sets the duration if the atom has none.
 
 `asset/publish` fires when an asset is published to a social platform from
-Iconik. MAM fetches the asset's publications from Iconik and stores them
-against the asset if it has an atom; otherwise they are ignored.
+Iconik. MAM creates or finds the atom, links it to the Iconik asset, syncs its
+metadata, and records the asset's publications. It selects a closed file from
+the asset and starts a self-hosted upload; the copy continues in the background
+after the response. File claims prevent duplicate events from starting the
+same upload twice. If there is no closed file yet, MAM returns 503 for retry;
+after the queue's retry limit, the event goes to the dead-letter queue.
 
 It reads the hostname and
 HMAC secret from Secrets Manager at

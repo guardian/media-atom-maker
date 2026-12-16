@@ -42,6 +42,14 @@ class IconikAssetAtomStore(aws: DynamoAccess, tableName: String) {
 
   private val table = Table[IconikAssetAtom](tableName)
 
+  def getByAssetId(
+      assetId: String
+  ): Either[DynamoReadError, Option[IconikAssetAtom]] =
+    aws.scanamo
+      .exec(table.consistently.get("assetId" === assetId))
+      .map(_.map(Some(_)))
+      .getOrElse(Right(None))
+
   /** Uses the `atomId` global secondary index. */
   def getByAtomId(
       atomId: String

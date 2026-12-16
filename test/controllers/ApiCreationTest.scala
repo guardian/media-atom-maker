@@ -921,7 +921,9 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
   private def publishRequest =
     FakeRequest(POST, publishPath)
       .withBody[JsValue](
-        Json.obj("data" -> Json.obj("asset_id" -> "asset-123"))
+        Json.obj(
+          "data" -> Json.obj("asset_id" -> "asset-123", "id" -> "post-1")
+        )
       )
       .withHeaders(hmacHeaders(path = publishPath): _*)
 
@@ -931,40 +933,178 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       app.iconikCredentials
     )
 
-  "POST /api/iconik/assets/:id/publications" should "store the asset's publications from Iconik" in withApp {
-    app =>
-      when(getPublications(app))
-        .thenReturn(Future.successful(Right(List(publication))))
-      when(
-        app.iconikAssetAtomStore
-          .recordPublications("asset-123", List(publication))
-      ).thenReturn(Right(true))
-
-      val result = route(app.application, publishRequest).get
-      status(result) shouldBe OK
-      verify(app.iconikAssetAtomStore)
-        .recordPublications("asset-123", List(publication))
-  }
-
-  it should "ignore assets without an atom" in withApp { app =>
+  private def givenPublish(app: TestComponents): IconikAssetAtom = {
+    val mapping = givenMappedAsset(app)
     when(getPublications(app))
       .thenReturn(Future.successful(Right(List(publication))))
     when(
       app.iconikAssetAtomStore
+        .recordPublications(uploadAsset.id, List(publication))
+    ).thenReturn(Right(true))
+    mapping
+  }
+
+  "POST /api/iconik/assets/:id/publications" should "create an atom, link it, upload the source file and store publications" in withApp {
+    app =>
+      val mapping = givenPublish(app)
+      when(
+        app.iconikAssetAtomStore.claimFileUpload(uploadAsset.id, closedFile.id)
+      ).thenReturn(Right(true))
+      when(startUpload(app)).thenReturn(
+        Future.successful(
+          Right(StartedIconikUpload("upload-1", 1L, "clip.mp4", 1024L))
+        )
+      )
+      when(
+        app.iconikAssetAtomStore
+          .recordUploadId(uploadAsset.id, closedFile.id, "upload-1")
+      ).thenReturn(Right(()))
+
+      val result = route(app.application, publishRequest).get
+      status(result) shouldBe OK
+      contentAsJson(result) shouldBe Json.obj("publications" -> 1)
+      verify(app.preview).createAtom(any[Atom])
+      verify(app.iconikAssetClient).setExternalReference(
+        uploadAsset.id,
+        mapping.atomId,
+        s"https://mam.example.test/videos/${mapping.atomId}",
+        app.iconikCredentials
+      )
+      verify(app.iconikAssetAtomStore)
         .recordPublications("asset-123", List(publication))
+      verify(app.iconikAssetAtomStore)
+        .recordUploadId(uploadAsset.id, closedFile.id, "upload-1")
+      verifyZeroInteractions(app.iconikFileClient)
+  }
+
+  it should "not start a duplicate upload for an already claimed file" in withApp {
+    app =>
+      val mapping = givenPublish(app)
+      when(
+        app.iconikAssetAtomStore.claimFileUpload(uploadAsset.id, closedFile.id)
+      ).thenReturn(Right(false))
+      val atom =
+        existingAtom.copy(id = mapping.atomId, title = uploadAsset.title)
+      when(app.preview.getAtom(mapping.atomId)).thenReturn(Right(atom.asThrift))
+
+      status(route(app.application, publishRequest).get) shouldBe OK
+      verifyZeroInteractions(app.iconikFileUploader)
+      verify(app.preview, never).createAtom(any[Atom])
+  }
+
+  it should "sync metadata that arrived before publication" in withApp { app =>
+    givenPublish(app)
+    val asset = metadataAsset.copy(files = List(closedFile))
+    givenExistingAtom(app, asset, existingAtom, Some("clip.mp4"))
+    when(
+      app.iconikAssetAtomStore
+        .getOrClaim(eqTo(asset.id), any[String], any[String])
+    ).thenReturn(
+      Right(
+        IconikAssetAtom(
+          asset.id,
+          existingAtom.id,
+          hmacInstant.toString,
+          syncedTitle = Some("clip.mp4")
+        )
+      )
+    )
+    when(
+      app.iconikAssetAtomStore.claimFileUpload(asset.id, closedFile.id)
     ).thenReturn(Right(false))
 
     status(route(app.application, publishRequest).get) shouldBe OK
+    val saved = ArgumentCaptor.forClass(classOf[Atom])
+    verify(app.preview).updateAtom(saved.capture())
+    val updated = MediaAtom
+      .fromThrift(saved.getValue, MediaAtomPublishSettings(existingAtom.id))
+    updated.title shouldBe asset.title
+    updated.duration shouldBe Some(40L)
   }
 
-  it should "return 502 without storing anything when Iconik fails" in withApp {
+  it should "retry when no source file is closed" in withApp { app =>
+    givenPublish(app)
+    when(app.iconikAssetClient.getAsset(uploadAsset.id, app.iconikCredentials))
+      .thenReturn(
+        Future.successful(
+          Right(
+            Some(
+              uploadAsset.copy(files =
+                List(closedFile.copy(status = Some("OPEN")))
+              )
+            )
+          )
+        )
+      )
+
+    status(
+      route(app.application, publishRequest).get
+    ) shouldBe SERVICE_UNAVAILABLE
+    verify(app.iconikAssetAtomStore, never)
+      .claimFileUpload(any[String], any[String])
+    verifyZeroInteractions(app.iconikFileUploader)
+  }
+
+  it should "retry when the atom mapping is missing while recording publications" in withApp {
     app =>
+      givenPublish(app)
+      when(
+        app.iconikAssetAtomStore
+          .recordPublications("asset-123", List(publication))
+      ).thenReturn(Right(false))
+
+      status(
+        route(app.application, publishRequest).get
+      ) shouldBe SERVICE_UNAVAILABLE
+      verifyZeroInteractions(app.iconikFileUploader)
+  }
+
+  it should "retry when linking the atom fails" in withApp { app =>
+    givenPublish(app)
+    when(
+      app.iconikAssetClient.setExternalReference(
+        any[String],
+        any[String],
+        any[String],
+        any[IconikCredentials]
+      )
+    ).thenReturn(Future.successful(Left(IconikRequestFailure("boom"))))
+
+    status(route(app.application, publishRequest).get) shouldBe BAD_GATEWAY
+    verifyZeroInteractions(app.iconikPublicationClient, app.iconikFileUploader)
+  }
+
+  it should "return 502 without uploading when fetching publications fails" in withApp {
+    app =>
+      givenPublish(app)
       when(getPublications(app)).thenReturn(
         Future.successful(Left(IconikRequestFailure("boom", None)))
       )
 
       status(route(app.application, publishRequest).get) shouldBe BAD_GATEWAY
-      verifyZeroInteractions(app.iconikAssetAtomStore)
+      verify(app.iconikAssetAtomStore, never)
+        .recordPublications(any[String], any[List[IconikPublication]])
+      verifyZeroInteractions(app.iconikFileUploader)
+  }
+
+  it should "release the file claim and retry when starting the upload fails" in withApp {
+    app =>
+      givenPublish(app)
+      when(
+        app.iconikAssetAtomStore.claimFileUpload(uploadAsset.id, closedFile.id)
+      ).thenReturn(Right(true))
+      when(startUpload(app))
+        .thenReturn(Future.successful(Left("Iconik download failed")))
+      when(
+        app.iconikAssetAtomStore.releaseFileUpload(
+          uploadAsset.id,
+          closedFile.id
+        )
+      ).thenReturn(Right(()))
+
+      status(route(app.application, publishRequest).get) shouldBe BAD_GATEWAY
+      verify(app.iconikAssetAtomStore)
+        .releaseFileUpload(uploadAsset.id, closedFile.id)
   }
 
   it should "reject missing credentials" in withApp { app =>
@@ -1194,10 +1334,8 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     val publishSettingsStore = mock[MediaAtomPublishSettingsStore]
     when(app.iconikAssetClient.getAsset(asset.id, app.iconikCredentials))
       .thenReturn(Future.successful(Right(Some(asset))))
-    when(
-      app.iconikAssetAtomStore
-        .getOrClaim(eqTo(asset.id), any[String], any[String])
-    ).thenReturn(Right(mapping))
+    when(app.iconikAssetAtomStore.getByAssetId(asset.id))
+      .thenReturn(Right(Some(mapping)))
     when(app.preview.getAtom(atom.id)).thenReturn(Right(atom.asThrift))
     when(app.preview.updateAtom(any[Atom]))
       .thenAnswer((updated: Atom) => Right(updated))
@@ -1236,6 +1374,32 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       updated.duration shouldBe Some(40L)
       verify(app.iconikAssetAtomStore)
         .recordSyncedTitle("asset-123", "Editorial title")
+      verify(app.preview, never).createAtom(any[Atom])
+  }
+
+  it should "not create an atom for an asset that has not been published" in withApp {
+    app =>
+      when(
+        app.iconikAssetClient.getAsset(metadataAsset.id, app.iconikCredentials)
+      )
+        .thenReturn(Future.successful(Right(Some(metadataAsset))))
+      when(app.iconikAssetAtomStore.getByAssetId(metadataAsset.id))
+        .thenReturn(Right(None))
+
+      status(route(app.application, metadataRequest).get) shouldBe OK
+      verify(app.iconikAssetAtomStore, never)
+        .getOrClaim(any[String], any[String], any[String])
+      verify(app.preview, never).createAtom(any[Atom])
+  }
+
+  it should "retry when the mapped atom is not available yet" in withApp {
+    app =>
+      givenExistingAtom(app, metadataAsset, existingAtom, Some("clip.mp4"))
+      when(app.preview.getAtom(existingAtom.id)).thenReturn(Left(IDNotFound))
+
+      status(
+        route(app.application, metadataRequest).get
+      ) shouldBe SERVICE_UNAVAILABLE
       verify(app.preview, never).createAtom(any[Atom])
   }
 
