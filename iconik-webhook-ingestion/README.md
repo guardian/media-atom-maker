@@ -18,12 +18,15 @@ HMAC secret from Secrets Manager at
 `media-service/<STAGE>/media-atom-maker/hostname` and
 `media-service/<STAGE>/media-atom-maker/hmac-secret`.
 
-The publish and metadata endpoints are not implemented yet. Do not configure
-Iconik to send these webhooks until their MAM handlers are deployed and enabled;
-otherwise messages will be retried and eventually move to the dead-letter queue.
+MAM's publish handler creates or finds the atom, links it to Iconik, records
+publications and starts a self-hosted upload of a closed source file. Metadata
+updates sync title and duration for existing atoms. All mutating webhook
+endpoints return 503 when disabled. Do not configure Iconik to send webhooks
+until the handlers are deployed and enabled; otherwise messages will be retried
+and eventually move to the dead-letter queue.
 
 The `iconik.webhook.enabled` MAM configuration defaults to `false` and is
-used by the asset-to-atom handler. The test webhook remains log-only. Enable
+used by the mutating handlers. The test webhook remains log-only. Enable
 the switch in the stage's configuration only after deploying the complete
 integration and provisioning the stage's Iconik asset-to-atom DynamoDB table.
 
