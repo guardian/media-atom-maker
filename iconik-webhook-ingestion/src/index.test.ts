@@ -98,50 +98,6 @@ describe('handler', () => {
     );
   });
 
-  it('routes asset create webhooks using data.asset_id', async () => {
-    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
-    const body = JSON.stringify({
-      event_type: 'assets',
-      object_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
-      realm: 'files',
-      operation: 'create',
-      data: {
-        asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
-        id: '32e37242-f31c-11f1-b869-622fed8c3303'
-      }
-    });
-
-    await expect(
-      handler({ Records: [record('asset', body, 'asset/create')] })
-    ).resolves.toEqual({ batchItemFailures: [] });
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/atom',
-      expect.objectContaining({ method: 'POST', body })
-    );
-  });
-
-  it('routes CLOSED file update webhooks to the upload endpoint', async () => {
-    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
-    const body = JSON.stringify({
-      event_type: 'files',
-      object_id: '32e37242-f31c-11f1-b869-622fed8c3303',
-      operation: 'update',
-      data: {
-        asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
-        id: '32e37242-f31c-11f1-b869-622fed8c3303',
-        status: 'CLOSED'
-      }
-    });
-
-    await expect(
-      handler({ Records: [record('file', body, 'file/update')] })
-    ).resolves.toEqual({ batchItemFailures: [] });
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/upload',
-      expect.objectContaining({ method: 'POST', body })
-    );
-  });
-
   it('routes asset publish webhooks to the publications endpoint', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
     const body = JSON.stringify({
@@ -209,12 +165,17 @@ describe('handler', () => {
   );
 
   it.each([
-    ['missing data', '{}', 'asset/create', 'missing or invalid data.asset_id'],
     [
-      'unsafe asset_id',
-      '{"data":{"asset_id":"../../webhook"}}',
+      'asset create',
+      '{"data":{"asset_id":"31e32478"}}',
       'asset/create',
-      'missing or invalid data.asset_id'
+      'asset/create forwarding is disabled'
+    ],
+    [
+      'closed file update',
+      '{"data":{"asset_id":"31e32478","status":"CLOSED"}}',
+      'file/update',
+      'file/update forwarding is disabled'
     ],
     [
       'publish without an asset ID',
@@ -223,16 +184,10 @@ describe('handler', () => {
       'missing or invalid data.asset_id or object_id'
     ],
     [
-      'file without asset_id',
-      '{"data":{"status":"CLOSED"}}',
-      'file/update',
-      'missing or invalid data.asset_id'
-    ],
-    [
-      'file that is not CLOSED',
+      'open file update',
       '{"data":{"asset_id":"31e32478","status":"OPEN"}}',
       'file/update',
-      'file is not CLOSED'
+      'file/update forwarding is disabled'
     ],
     [
       'update without an asset ID',
