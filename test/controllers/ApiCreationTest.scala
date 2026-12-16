@@ -645,7 +645,80 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       app.assertNoExternalEffects()
   }
 
-  it should "not create an atom when webhook processing is disabled" in {
+  "POST /api/iconik/assets/:id/publications" should "create a mapped atom" in withApp {
+    app =>
+      val asset = IconikAsset("asset-123", "Iconik video")
+      val mapping = IconikAssetAtom(
+        asset.id,
+        UUID.randomUUID().toString,
+        hmacInstant.toString
+      )
+      when(app.iconikAssetClient.getAsset(asset.id, app.iconikCredentials))
+        .thenReturn(Future.successful(Right(Some(asset))))
+      when(app.iconikAssetAtomStore.getOrClaim(eqTo(asset.id), any[String]))
+        .thenReturn(Right(mapping))
+      when(app.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
+      val path = s"/api/iconik/assets/${asset.id}/publications"
+      val webhook = FakeRequest(POST, path)
+        .withBody[JsValue](Json.obj("object_id" -> asset.id))
+        .withHeaders(hmacHeaders(path = path): _*)
+
+      val result = route(app.application, webhook).get
+      status(result) shouldBe OK
+      (contentAsJson(result) \ "atomId").as[String] shouldBe mapping.atomId
+      verify(app.preview).createAtom(any[Atom])
+  }
+
+  "POST /api/iconik/assets/:id/metadata" should "log and acknowledge updates without syncing" in withApp {
+    app =>
+      val logger = app.iconik.log.asInstanceOf[Logger]
+      val appender = new ListAppender[ILoggingEvent]()
+      appender.start()
+      logger.addAppender(appender)
+      try {
+        val path = "/api/iconik/assets/asset-123/metadata"
+        val webhook = FakeRequest(POST, path)
+          .withBody[JsValue](Json.obj("object_id" -> "asset-123"))
+          .withHeaders(hmacHeaders(path = path): _*)
+        status(route(app.application, webhook).get) shouldBe OK
+        appender.list.asScala.map(_.getFormattedMessage) should contain(
+          "Ignoring Iconik metadata update for asset asset-123: metadata sync is not available yet"
+        )
+        verifyZeroInteractions(app.iconikAssetClient, app.iconikAssetAtomStore)
+      } finally {
+        logger.detachAppender(appender)
+        appender.stop()
+      }
+  }
+
+  it should "require authentication and respect the webhook switch" in {
+    val app = new TestComponents(hmacInstant, iconikWebhookEnabled = false)
+    running(app.application) {
+      val path = "/api/iconik/assets/asset-123/metadata"
+      val webhook = FakeRequest(POST, path).withBody[JsValue](Json.obj())
+      status(route(app.application, webhook).get) shouldBe UNAUTHORIZED
+      status(
+        route(
+          app.application,
+          webhook.withHeaders(hmacHeaders(path = path): _*)
+        ).get
+      ) shouldBe SERVICE_UNAVAILABLE
+    }
+  }
+
+  "POST /api/iconik/assets/:id/publications" should "respect the webhook switch" in {
+    val app = new TestComponents(hmacInstant, iconikWebhookEnabled = false)
+    running(app.application) {
+      val path = "/api/iconik/assets/asset-123/publications"
+      val webhook = FakeRequest(POST, path)
+        .withBody[JsValue](Json.obj())
+        .withHeaders(hmacHeaders(path = path): _*)
+      status(route(app.application, webhook).get) shouldBe SERVICE_UNAVAILABLE
+      verifyZeroInteractions(app.iconikAssetClient, app.iconikAssetAtomStore)
+    }
+  }
+
+  "POST /api/iconik/assets/:id/atom" should "not create an atom when webhook processing is disabled" in {
     val app = new TestComponents(hmacInstant, iconikWebhookEnabled = false)
     running(app.application) {
       val path = "/api/iconik/assets/asset-123/atom"

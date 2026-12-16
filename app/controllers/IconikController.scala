@@ -172,6 +172,21 @@ class IconikController(
     }
   }
 
+  def receivePublished(assetId: String): Action[AnyContent] =
+    receiveAssetCreated(assetId)
+
+  def receiveMetadataUpdated(assetId: String): Action[AnyContent] =
+    APIHMACAuthAction.async {
+      webhookSwitch {
+        log.info(
+          s"Ignoring Iconik metadata update for asset $assetId: metadata sync is not available yet"
+        )
+        Future.successful(
+          Ok(Json.obj("status" -> "metadata sync not available"))
+        )
+      }
+    }
+
   def receiveAssetCreated(assetId: String): Action[AnyContent] =
     APIHMACAuthAction.async { implicit req =>
       webhookSwitch {
