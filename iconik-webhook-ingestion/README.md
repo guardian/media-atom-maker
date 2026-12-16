@@ -23,9 +23,9 @@ Iconik to send these webhooks until their MAM handlers are deployed and enabled;
 otherwise messages will be retried and eventually move to the dead-letter queue.
 
 The `iconik.webhook.enabled` MAM configuration defaults to `false` and is
-reserved for the new mutating webhook handlers. It does not change the
-existing log-only endpoints. Enable it in the stage's configuration only
-after deploying the complete integration.
+used by the asset-to-atom handler. The test webhook remains log-only. Enable
+the switch in the stage's configuration only after deploying the complete
+integration and provisioning the stage's Iconik asset-to-atom DynamoDB table.
 
 Successful requests are acknowledged. Invalid JSON is logged and discarded.
 Other HTTP errors and network failures are reported as individual batch

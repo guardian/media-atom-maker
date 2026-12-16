@@ -3,6 +3,8 @@ package controllers
 import com.gu.atom.data.IDNotFound
 import com.gu.media.logging.Logging
 import com.gu.media.iconik.{
+  IconikAssetClient,
+  IconikCredentials,
   IconikSyncService,
   IconikUpsertRequest,
   SyncCascadeBlocked,
@@ -16,6 +18,8 @@ import com.gu.media.model.{MediaAtom, MediaAtomPublishSettings}
 import com.gu.pandahmac.HMACAuthActions
 import com.typesafe.config.Config
 import data.{DataStores, UnpackedDataStores}
+import model.commands.CommandExceptions.commandExceptionAsResult
+import model.commands.CreateAtomFromIconikAssetCommand
 import org.scanamo.DynamoReadError
 import play.api.libs.json.Json
 import play.api.mvc.{
@@ -26,7 +30,8 @@ import play.api.mvc.{
   Cookie
 }
 import scala.concurrent.{ExecutionContext, Future}
-import util.AWSConfig
+import java.util.UUID.randomUUID
+import util.{AWSConfig, IconikWebhookSwitch}
 import views.html.helper.CSRF
 
 class IconikController(
@@ -35,6 +40,8 @@ class IconikController(
     val authActions: HMACAuthActions,
     override val stores: DataStores,
     val syncService: IconikSyncService[DynamoReadError],
+    iconikAssetClient: IconikAssetClient,
+    iconikCredentials: IconikCredentials,
     val controllerComponents: ControllerComponents
 ) extends BaseController
     with UnpackedDataStores
@@ -45,6 +52,8 @@ class IconikController(
 
   private implicit val executionContext: ExecutionContext =
     controllerComponents.executionContext
+
+  private val webhookSwitch = new IconikWebhookSwitch(config)
 
   def getWorkingGroup(groupId: String): Action[AnyContent] = APIAuthAction {
     stores.iconikDataStore.getWorkingGroup(groupId) match {
@@ -164,15 +173,51 @@ class IconikController(
   }
 
   def receiveAssetCreated(assetId: String): Action[AnyContent] =
-    APIHMACAuthAction { request =>
-      request.body.asJson match {
-        case Some(event) =>
-          log.info(
-            s"Received Iconik asset create webhook for asset $assetId: ${Json.stringify(event)}"
-          )
-          Ok
-        case None =>
-          BadRequest("Unable to parse body as JSON")
+    APIHMACAuthAction.async { implicit req =>
+      webhookSwitch {
+        iconikAssetClient.getAsset(assetId, iconikCredentials).map {
+          case Left(failure) =>
+            val message = s"failed to get iconik asset $assetId"
+            failure.cause.fold {
+              log.error(s"$message: ${failure.message}")
+            } { cause =>
+              log.error(message, cause)
+            }
+            BadGateway(Json.obj("error" -> "Failed to fetch asset from Iconik"))
+
+          case Right(None) =>
+            log.warn(s"Iconik asset $assetId was not found")
+            NotFound(Json.obj("error" -> s"Iconik asset $assetId not found"))
+
+          case Right(Some(asset)) =>
+            stores.iconikAssetAtomStore
+              .getOrClaim(asset.id, randomUUID().toString) match {
+              case Left(error) =>
+                log.error(
+                  s"dynamo failure mapping iconik asset ${asset.id} to an atom: ${DynamoReadError
+                      .describe(error)}"
+                )
+                ServiceUnavailable(
+                  Json.obj("error" -> "Failed to access DynamoDB")
+                )
+
+              case Right(mapping) =>
+                try {
+                  CreateAtomFromIconikAssetCommand(
+                    mapping.atomId,
+                    asset.title,
+                    stores,
+                    req.user
+                  ).process()
+                  Ok(
+                    Json.obj(
+                      "assetId" -> mapping.assetId,
+                      "atomId" -> mapping.atomId
+                    )
+                  )
+                } catch commandExceptionAsResult
+            }
+        }
       }
     }
 
