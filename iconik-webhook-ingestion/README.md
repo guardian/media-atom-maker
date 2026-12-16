@@ -4,25 +4,26 @@ The Lambda reads messages from SQS and sends their original JSON bodies to MAM,
 signed with HMAC. API Gateway tags each message with a `webhookType` SQS message
 attribute, which the Lambda uses to pick the MAM endpoint:
 
-| API Gateway path      | `webhookType`   | MAM endpoint                                   |
-| --------------------- | --------------- | ---------------------------------------------- |
-| `POST /webhook`       | `test`          | `POST /api/iconik/webhook`                     |
-| `POST /asset/create`  | `asset/create`  | `POST /api/iconik/assets/<data.asset_id>/atom` |
-| `POST /asset/publish` | `asset/publish` | None: logged by the Lambda, not forwarded      |
+| API Gateway path      | `webhookType`   | MAM endpoint                                      |
+| --------------------- | --------------- | ------------------------------------------------- |
+| `POST /webhook`       | `test`          | `POST /api/iconik/webhook`                        |
+| `POST /asset/create`  | `asset/create`  | Discarded                                         |
+| `POST /file/update`   | `file/update`   | Discarded                                         |
+| `POST /asset/publish` | `asset/publish` | `POST /api/iconik/assets/<asset ID>/publications` |
+| `POST /asset/update`  | `asset/update`  | `POST /api/iconik/assets/<asset ID>/metadata`     |
 
-Messages without the attribute are treated as `test`. Messages with an unknown
-`webhookType`, or an `asset/create` payload without a valid `data.asset_id`,
-are logged and discarded.
+Messages without the attribute are treated as `test`. Unknown types, create
+and file events, and publish or metadata events without a valid asset ID are
+logged and discarded. Create and file events already in SQS are also discarded.
 
 It reads the hostname and
 HMAC secret from Secrets Manager at
 `media-service/<STAGE>/media-atom-maker/hostname` and
 `media-service/<STAGE>/media-atom-maker/hmac-secret`.
 
-The MAM endpoints currently log the received JSON and return 200; they
-do not process the event. Deploy MAM with these endpoints before sending
-webhooks, otherwise requests will be retried and eventually move to the
-dead-letter queue.
+The publish and metadata endpoints are not implemented yet. Do not configure
+Iconik to send these webhooks until their MAM handlers are deployed and enabled;
+otherwise messages will be retried and eventually move to the dead-letter queue.
 
 The `iconik.webhook.enabled` MAM configuration defaults to `false` and is
 reserved for the new mutating webhook handlers. It does not change the
@@ -33,9 +34,8 @@ Successful requests are acknowledged. Invalid JSON is logged and discarded.
 Other HTTP errors and network failures are reported as individual batch
 failures, retried by SQS, and eventually sent to the dead-letter queue.
 If secrets cannot be read, the whole batch is retried. SQS delivery is
-at least once, so MAM must tolerate duplicate webhooks. Logs include message
-IDs but not webhook payloads, except for `asset/publish` webhooks, which are
-logged in full by the Lambda. MAM logs the payloads it receives.
+at least once, so MAM must tolerate duplicate webhooks. Discarded messages
+with valid JSON are logged with their payloads.
 
 To check and build it:
 

@@ -98,59 +98,102 @@ describe('handler', () => {
     );
   });
 
-  it('routes asset create webhooks using data.asset_id', async () => {
+  it('routes asset publish webhooks to the publications endpoint', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
     const body = JSON.stringify({
       event_type: 'assets',
       object_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
-      realm: 'files',
-      operation: 'create',
-      data: {
-        asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
-        id: '32e37242-f31c-11f1-b869-622fed8c3303'
-      }
+      operation: 'publish',
+      data: { asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4' }
     });
 
     await expect(
-      handler({ Records: [record('asset', body, 'asset/create')] })
+      handler({ Records: [record('publish', body, 'asset/publish')] })
     ).resolves.toEqual({ batchItemFailures: [] });
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/atom',
+      'https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/publications',
       expect.objectContaining({ method: 'POST', body })
     );
   });
 
-  it('logs asset publish webhooks without forwarding them', async () => {
-    const payload = {
+  it('routes publish webhooks without data.asset_id using object_id', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    const body = JSON.stringify({
       event_type: 'assets',
       object_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
       operation: 'publish',
-      data: { asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4' }
-    };
+      data: {}
+    });
 
     await expect(
-      handler({
-        Records: [record('publish', JSON.stringify(payload), 'asset/publish')]
-      })
+      handler({ Records: [record('publish', body, 'asset/publish')] })
     ).resolves.toEqual({ batchItemFailures: [] });
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(console.log).toHaveBeenCalledWith(
-      JSON.stringify({
-        message: 'Received Iconik asset publish webhook',
-        sqsMessageId: 'publish',
-        webhookType: 'asset/publish',
-        payload
-      })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/publications',
+      expect.objectContaining({ method: 'POST', body })
     );
   });
 
   it.each([
-    ['missing data', '{}', 'asset/create', 'missing or invalid data.asset_id'],
     [
-      'unsafe asset_id',
-      '{"data":{"asset_id":"../../webhook"}}',
+      'data.asset_id',
+      { data: { asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4' } }
+    ],
+    [
+      'object_id',
+      {
+        event_type: 'assets',
+        realm: 'metadata',
+        object_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
+        data: { metadata_values: {} }
+      }
+    ]
+  ])(
+    'routes asset update webhooks identified by %s to the metadata endpoint',
+    async (_, payload) => {
+      fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+      const body = JSON.stringify(payload);
+
+      await expect(
+        handler({ Records: [record('update', body, 'asset/update')] })
+      ).resolves.toEqual({ batchItemFailures: [] });
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/metadata',
+        expect.objectContaining({ method: 'POST', body })
+      );
+    }
+  );
+
+  it.each([
+    [
+      'asset create',
+      '{"data":{"asset_id":"31e32478"}}',
       'asset/create',
-      'missing or invalid data.asset_id'
+      'asset/create forwarding is disabled'
+    ],
+    [
+      'closed file update',
+      '{"data":{"asset_id":"31e32478","status":"CLOSED"}}',
+      'file/update',
+      'file/update forwarding is disabled'
+    ],
+    [
+      'publish without an asset ID',
+      '{"data":{}}',
+      'asset/publish',
+      'missing or invalid data.asset_id or object_id'
+    ],
+    [
+      'open file update',
+      '{"data":{"asset_id":"31e32478","status":"OPEN"}}',
+      'file/update',
+      'file/update forwarding is disabled'
+    ],
+    [
+      'update without an asset ID',
+      '{"object_id":"../../webhook","data":{}}',
+      'asset/update',
+      'missing or invalid data.asset_id or object_id'
     ],
     ['unknown type', '{}', 'asset/delete', 'unknown webhookType']
   ])('discards messages with %s', async (_, body, webhookType, reason) => {
@@ -162,7 +205,8 @@ describe('handler', () => {
       JSON.stringify({
         message: `Discarding webhook: ${reason}`,
         sqsMessageId: 'bad',
-        webhookType
+        webhookType,
+        payload: JSON.parse(body) as unknown
       })
     );
   });

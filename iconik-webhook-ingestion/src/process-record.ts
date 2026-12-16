@@ -32,16 +32,6 @@ export async function processRecord(
       JSON.stringify({
         message: `Discarding webhook: ${route.reason}`,
         sqsMessageId: record.messageId,
-        webhookType
-      })
-    );
-    return;
-  }
-  if (route.kind === 'log') {
-    console.log(
-      JSON.stringify({
-        message: route.message,
-        sqsMessageId: record.messageId,
         webhookType,
         payload
       })
