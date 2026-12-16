@@ -152,7 +152,7 @@ export class IconikWebhookIngestion extends GuStack {
 			fileName: `${app}.zip`,
 			bucketNamePath: artifactBucketSsmPath,
 			handler: 'index.handler',
-			runtime: Runtime.NODEJS_22_X,
+			runtime: Runtime.NODEJS_26_X,
 			timeout: lambdaTimeout,
 		});
 
@@ -205,7 +205,8 @@ export class IconikWebhookIngestion extends GuStack {
 
 		new CfnOutput(this, 'AssetPublishWebhookUrl', {
 			value: api.urlForPath('/asset/publish'),
-			description: 'URL to configure as the Iconik asset publish webhook target',
+			description:
+				'URL to configure as the Iconik asset publish webhook target',
 		});
 
 		new CfnOutput(this, 'ApiKeyId', {
