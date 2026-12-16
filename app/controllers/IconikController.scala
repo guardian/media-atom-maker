@@ -179,6 +179,37 @@ class IconikController(
     }
   }
 
+  def receivePublished(assetId: String): Action[AnyContent] =
+    APIHMACAuthAction.async { implicit req =>
+      webhookSwitch {
+        withAsset(assetId) { asset =>
+          withAtom(asset, req.user) { (_, atom) =>
+            IconikFile.selectSourceFile(asset.files) match {
+              case None =>
+                log.warn(s"Iconik asset $assetId has no closed file to upload")
+                Future.successful(
+                  ServiceUnavailable(errorJson("No closed file to upload"))
+                )
+              case Some(file) =>
+                uploadFile(atom, assetId, file, req.user.email)
+            }
+          }
+        }
+      }
+    }
+
+  def receiveMetadataUpdated(assetId: String): Action[AnyContent] =
+    APIHMACAuthAction.async {
+      webhookSwitch {
+        log.info(
+          s"Ignoring Iconik metadata update for asset $assetId: metadata sync is not available yet"
+        )
+        Future.successful(
+          Ok(Json.obj("status" -> "metadata sync not available"))
+        )
+      }
+    }
+
   def receiveAssetCreated(assetId: String): Action[AnyContent] =
     APIHMACAuthAction.async { implicit req =>
       webhookSwitch {
@@ -213,30 +244,35 @@ class IconikController(
                 Ok(Json.obj("status" -> "no closed file to upload"))
               )
             case Some(file) =>
-              withAtom(asset, req.user) { (mapping, atom) =>
-                stores.iconikAssetAtomStore
-                  .claimFileUpload(assetId, file.id) match {
-                  case Left(error) =>
-                    log.error(
-                      s"dynamo failure claiming iconik file ${file.id} of asset $assetId: $error"
-                    )
-                    Future.successful(
-                      ServiceUnavailable(errorJson("Failed to access DynamoDB"))
-                    )
-                  case Right(false) =>
-                    log.info(
-                      s"Iconik file ${file.id} of asset $assetId was already uploaded to atom ${mapping.atomId}"
-                    )
-                    Future.successful(
-                      Ok(Json.obj("status" -> "file already uploaded"))
-                    )
-                  case Right(true) =>
-                    startUpload(atom, assetId, file, req.user.email)
-                }
+              withAtom(asset, req.user) { (_, atom) =>
+                uploadFile(atom, assetId, file, req.user.email)
               }
           }
         }
       }
+    }
+
+  private def uploadFile(
+      atom: MediaAtom,
+      assetId: String,
+      file: IconikFile,
+      userEmail: String
+  ): Future[Result] =
+    stores.iconikAssetAtomStore.claimFileUpload(assetId, file.id) match {
+      case Left(error) =>
+        log.error(
+          s"dynamo failure claiming iconik file ${file.id} of asset $assetId: $error"
+        )
+        Future.successful(
+          ServiceUnavailable(errorJson("Failed to access DynamoDB"))
+        )
+      case Right(false) =>
+        log.info(
+          s"Iconik file ${file.id} of asset $assetId was already uploaded to atom ${atom.id}"
+        )
+        Future.successful(Ok(Json.obj("status" -> "file already uploaded")))
+      case Right(true) =>
+        startUpload(atom, assetId, file, userEmail)
     }
 
   private def startUpload(
