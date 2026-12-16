@@ -22,12 +22,70 @@ trait IconikAssetClient {
   ): Future[Either[IconikRequestFailure, Option[IconikAsset]]]
 }
 
+trait IconikFileClient {
+  def getFileDownloadUrl(
+      assetId: String,
+      fileId: String,
+      credentials: IconikCredentials
+  ): Future[Either[IconikRequestFailure, String]]
+}
+
 class IconikApiClient(
     wsClient: WSClient,
     baseUrl: String = "https://app.iconik.io"
 )(implicit executionContext: ExecutionContext)
     extends IconikCollectionClient
-    with IconikAssetClient {
+    with IconikAssetClient
+    with IconikFileClient {
+  // Lives in the separate Iconik Files API. The response is a file object whose
+  // `url` is a pre-signed S3 URL.
+  override def getFileDownloadUrl(
+      assetId: String,
+      fileId: String,
+      credentials: IconikCredentials
+  ): Future[Either[IconikRequestFailure, String]] = {
+    val encodedAssetId = URLEncoder.encode(assetId, UTF_8).replace("+", "%20")
+    val encodedFileId = URLEncoder.encode(fileId, UTF_8).replace("+", "%20")
+    wsClient
+      .url(
+        s"$baseUrl/API/files/v1/assets/$encodedAssetId/files/$encodedFileId/download_url/"
+      )
+      .addHttpHeaders(
+        "App-ID" -> credentials.appId,
+        "Auth-Token" -> credentials.token,
+        "Accept" -> "application/json"
+      )
+      .get()
+      .map { response =>
+        response.status match {
+          case OK =>
+            (response.json \ "url")
+              .validate[String]
+              .asEither
+              .left
+              .map(_ =>
+                IconikRequestFailure(
+                  s"Iconik returned no download URL for file $fileId of asset $assetId"
+                )
+              )
+          case status =>
+            Left(
+              IconikRequestFailure(
+                s"Iconik returned HTTP $status for the download URL of file $fileId of asset $assetId"
+              )
+            )
+        }
+      }
+      .recover { case NonFatal(error) =>
+        Left(
+          IconikRequestFailure(
+            s"Failed to request download URL for file $fileId of asset $assetId",
+            Some(error)
+          )
+        )
+      }
+  }
+
   override def getAsset(
       assetId: String,
       credentials: IconikCredentials

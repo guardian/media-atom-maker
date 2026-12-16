@@ -20,6 +20,19 @@ class SendToPluto
   private val mailer = new Mailer(this)
 
   override def handle(upload: Upload): Upload = {
+    upload.metadata.iconikSourceAssetId match {
+      case Some(assetId) =>
+        // Notifying Iconik would import the file back into Iconik as a new asset
+        log.info(
+          s"Not sending upload ${upload.id} to Pluto or Iconik: it was copied from Iconik asset $assetId"
+        )
+      case None =>
+        notify(upload)
+    }
+    upload
+  }
+
+  private def notify(upload: Upload): Unit = {
     pluto.sendToPluto(upload.metadata.pluto)
     iconik.sendMessage(
       AssetUploadedToAtomMessage(
@@ -50,7 +63,5 @@ class SendToPluto
         plutoData.user
       )
     }
-
-    upload
   }
 }

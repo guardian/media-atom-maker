@@ -2,8 +2,10 @@ package controllers
 
 import com.gu.media.iconik.{
   IconikApiClient,
+  IconikAsset,
   IconikCollection,
   IconikCredentials,
+  IconikFile,
   IconikRequestFailure
 }
 import org.mockito.MockitoSugar.{mock, when}
@@ -73,5 +75,96 @@ class IconikApiClientTest extends AnyFlatSpec with Matchers {
       Left(
         IconikRequestFailure("Iconik returned HTTP 500 for collection failed")
       )
+  }
+
+  it should "fetch an asset by id from the assets list endpoint" in {
+    val wsClient = mock[WSClient]
+    val credentials = IconikCredentials("test-app", "test-token")
+    val request = mock[WSRequest]
+    val response = mock[WSResponse]
+    when(wsClient.url("https://app.iconik.io/API/assets/v1/assets/"))
+      .thenReturn(request)
+    when(request.addQueryStringParameters("ids" -> "asset-1"))
+      .thenReturn(request)
+    when(
+      request.addHttpHeaders(
+        "App-ID" -> credentials.appId,
+        "Auth-Token" -> credentials.token,
+        "Accept" -> "application/json"
+      )
+    ).thenReturn(request)
+    when(request.get()).thenReturn(Future.successful(response))
+    when(response.status).thenReturn(200)
+    when(response.json).thenReturn(
+      Json.obj(
+        "objects" -> Json.arr(
+          Json.obj(
+            "id" -> "asset-1",
+            "title" -> "clip.mp4",
+            "in_collections" -> Json.arr("c1", "c2"),
+            "files" -> Json.arr(
+              Json.obj(
+                "id" -> "file-1",
+                "name" -> "clip.mp4",
+                "size" -> 123,
+                "directory_path" -> "Multimedia Production/Team",
+                "status" -> "CLOSED"
+              )
+            )
+          )
+        )
+      )
+    )
+
+    val client = new IconikApiClient(wsClient)
+
+    Await.result(client.getAsset("asset-1", credentials), 5.seconds) shouldBe
+      Right(
+        Some(
+          IconikAsset(
+            "asset-1",
+            "clip.mp4",
+            files = List(
+              IconikFile(
+                "file-1",
+                "clip.mp4",
+                123,
+                Some("Multimedia Production/Team"),
+                Some("CLOSED")
+              )
+            )
+          )
+        )
+      )
+  }
+
+  it should "get a file download URL from the files API" in {
+    val wsClient = mock[WSClient]
+    val request = mock[WSRequest]
+    val response = mock[WSResponse]
+    val credentials = IconikCredentials("test-app", "test-token")
+
+    when(
+      wsClient.url(
+        "https://app.iconik.io/API/files/v1/assets/asset-1/files/file-1/download_url/"
+      )
+    ).thenReturn(request)
+    when(
+      request.addHttpHeaders(
+        "App-ID" -> credentials.appId,
+        "Auth-Token" -> credentials.token,
+        "Accept" -> "application/json"
+      )
+    ).thenReturn(request)
+    when(request.get()).thenReturn(Future.successful(response))
+    when(response.status).thenReturn(200)
+    when(response.json).thenReturn(Json.obj("url" -> "https://presigned.s3"))
+
+    val client = new IconikApiClient(wsClient)
+
+    Await.result(
+      client.getFileDownloadUrl("asset-1", "file-1", credentials),
+      5.seconds
+    ) shouldBe Right("https://presigned.s3")
   }
 }
