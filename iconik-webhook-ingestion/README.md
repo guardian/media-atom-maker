@@ -20,7 +20,10 @@ HMAC secret from Secrets Manager at
 
 MAM's publish handler creates or finds the atom, links it to Iconik, records
 publications and starts a self-hosted upload of a closed source file. Metadata
-updates sync title and duration for existing atoms. All mutating webhook
+updates read `zype_title` from Iconik view
+`77db75ac-d2ba-11f1-95c1-aa6731a83c5b` and sync it to existing atoms when
+present, without overwriting titles edited in MAM. Duration comes from the
+asset and is only set if absent on the atom. All mutating webhook
 endpoints return 503 when disabled. Do not configure Iconik to send webhooks
 until the handlers are deployed and enabled; otherwise messages will be retried
 and eventually move to the dead-letter queue.

@@ -1359,6 +1359,10 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     val publishSettingsStore = mock[MediaAtomPublishSettingsStore]
     when(app.iconikAssetClient.getAsset(asset.id, app.iconikCredentials))
       .thenReturn(Future.successful(Right(Some(asset))))
+    when(
+      app.iconikAssetClient.getMetadataTitle(asset.id, app.iconikCredentials)
+    )
+      .thenReturn(Future.successful(Right(Some("View title"))))
     when(app.iconikAssetAtomStore.getByAssetId(asset.id))
       .thenReturn(Right(Some(mapping)))
     when(app.preview.getAtom(atom.id)).thenReturn(Right(atom.asThrift))
@@ -1395,10 +1399,10 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       verify(app.preview).updateAtom(saved.capture())
       val updated = MediaAtom
         .fromThrift(saved.getValue, MediaAtomPublishSettings("atom-1"))
-      updated.title shouldBe "Editorial title"
+      updated.title shouldBe "View title"
       updated.duration shouldBe Some(40L)
       verify(app.iconikAssetAtomStore)
-        .recordSyncedTitle("asset-123", "Editorial title")
+        .recordSyncedTitle("asset-123", "View title")
       verify(app.preview, never).createAtom(any[Atom])
   }
 
@@ -1442,6 +1446,61 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     verify(app.preview, never).updateAtom(any[Atom])
     verify(app.iconikAssetAtomStore, never)
       .recordSyncedTitle(any[String], any[String])
+  }
+
+  it should "keep the title and sync duration when the view has no title" in withApp {
+    app =>
+      givenExistingAtom(app, metadataAsset, existingAtom, Some("clip.mp4"))
+      when(
+        app.iconikAssetClient.getMetadataTitle(
+          metadataAsset.id,
+          app.iconikCredentials
+        )
+      ).thenReturn(Future.successful(Right(None)))
+
+      status(route(app.application, metadataRequest).get) shouldBe OK
+      val saved = ArgumentCaptor.forClass(classOf[Atom])
+      verify(app.preview).updateAtom(saved.capture())
+      val updated = MediaAtom
+        .fromThrift(saved.getValue, MediaAtomPublishSettings(existingAtom.id))
+      updated.title shouldBe "clip.mp4"
+      updated.duration shouldBe Some(40L)
+      verify(app.iconikAssetAtomStore, never)
+        .recordSyncedTitle(any[String], any[String])
+  }
+
+  it should "preserve the last synced title when only the duration changes" in withApp {
+    app =>
+      givenExistingAtom(
+        app,
+        metadataAsset,
+        existingAtom.copy(title = "Edited in MAM"),
+        Some("clip.mp4")
+      )
+
+      status(route(app.application, metadataRequest).get) shouldBe OK
+      val saved = ArgumentCaptor.forClass(classOf[Atom])
+      verify(app.preview).updateAtom(saved.capture())
+      val updated = MediaAtom
+        .fromThrift(saved.getValue, MediaAtomPublishSettings(existingAtom.id))
+      updated.title shouldBe "Edited in MAM"
+      updated.duration shouldBe Some(40L)
+      verify(app.iconikAssetAtomStore, never)
+        .recordSyncedTitle(any[String], any[String])
+  }
+
+  it should "retry without updating the atom when the metadata request fails" in withApp {
+    app =>
+      givenExistingAtom(app, metadataAsset, existingAtom, Some("clip.mp4"))
+      when(
+        app.iconikAssetClient.getMetadataTitle(
+          metadataAsset.id,
+          app.iconikCredentials
+        )
+      ).thenReturn(Future.successful(Left(IconikRequestFailure("boom"))))
+
+      status(route(app.application, metadataRequest).get) shouldBe BAD_GATEWAY
+      verify(app.preview, never).updateAtom(any[Atom])
   }
 
   it should "return 409 so the webhook is retried on a version conflict" in withApp {

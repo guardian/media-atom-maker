@@ -3,7 +3,7 @@ package com.gu.media.iconik
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets.UTF_8
 import play.api.http.Status.{NOT_FOUND, OK}
-import play.api.libs.json.{JsSuccess, JsValue, Json}
+import play.api.libs.json.{JsObject, JsResult, JsSuccess, JsValue, Json}
 import play.api.libs.ws.WSClient
 
 import scala.concurrent.{ExecutionContext, Future}
@@ -21,6 +21,11 @@ trait IconikAssetClient {
       assetId: String,
       credentials: IconikCredentials
   ): Future[Either[IconikRequestFailure, Option[IconikAsset]]]
+
+  def getMetadataTitle(
+      assetId: String,
+      credentials: IconikCredentials
+  ): Future[Either[IconikRequestFailure, Option[String]]]
 
   /** Records the atom on the Iconik asset so editors can navigate to it */
   def setExternalReference(
@@ -64,6 +69,69 @@ class IconikApiClient(
     with IconikAssetClient
     with IconikFileClient
     with IconikPublicationClient {
+  private val metadataViewId = "77db75ac-d2ba-11f1-95c1-aa6731a83c5b"
+
+  override def getMetadataTitle(
+      assetId: String,
+      credentials: IconikCredentials
+  ): Future[Either[IconikRequestFailure, Option[String]]] = {
+    val encodedAssetId = URLEncoder.encode(assetId, UTF_8).replace("+", "%20")
+    wsClient
+      .url(
+        s"$baseUrl/API/metadata/v1/assets/$encodedAssetId/views/$metadataViewId/"
+      )
+      .addHttpHeaders(
+        "App-ID" -> credentials.appId,
+        "Auth-Token" -> credentials.token,
+        "Accept" -> "application/json"
+      )
+      .get()
+      .map { response =>
+        response.status match {
+          case OK =>
+            val title: JsResult[Option[String]] =
+              (response.json \ "metadata_values")
+                .validate[JsObject]
+                .flatMap { values =>
+                  (values \ "zype_title").validateOpt[JsObject].flatMap {
+                    case None => JsSuccess(None)
+                    case Some(field) =>
+                      (field \ "field_values")
+                        .validateOpt[List[JsObject]]
+                        .flatMap {
+                          _.flatMap(_.headOption) match {
+                            case None => JsSuccess(None)
+                            case Some(value) =>
+                              (value \ "value")
+                                .validateOpt[String]
+                                .map(_.filter(_.trim.nonEmpty))
+                          }
+                        }
+                  }
+                }
+            title.asEither.left.map(_ =>
+              IconikRequestFailure(
+                s"Iconik returned invalid metadata for asset $assetId"
+              )
+            )
+          case status =>
+            Left(
+              IconikRequestFailure(
+                s"Iconik returned HTTP $status for metadata of asset $assetId"
+              )
+            )
+        }
+      }
+      .recover { case NonFatal(error) =>
+        Left(
+          IconikRequestFailure(
+            s"Failed to request metadata for Iconik asset $assetId",
+            Some(error)
+          )
+        )
+      }
+  }
+
   // Publications are assets of type `post` whose `original_asset_id` is the
   // published asset, so they are found through the search API. Only the first
   // page of results is read.

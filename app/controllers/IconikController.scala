@@ -416,8 +416,17 @@ class IconikController(
       webhookSwitch {
         withAsset(assetId) { asset =>
           withExistingAtom(assetId) { (mapping, atom) =>
-            linkAtomInIconik(asset, mapping.atomId)
-            Future.successful(syncMetadata(asset, mapping, atom, req.user))
+            iconikAssetClient.getMetadataTitle(assetId, iconikCredentials).map {
+              case Left(failure) =>
+                val message = s"failed to get metadata of iconik asset $assetId"
+                failure.cause.fold(log.error(s"$message: ${failure.message}"))(
+                  log.error(message, _)
+                )
+                BadGateway(errorJson("Failed to fetch metadata from Iconik"))
+              case Right(title) =>
+                linkAtomInIconik(asset, mapping.atomId)
+                syncMetadata(asset, mapping, atom, req.user, title)
+            }
           }
         }
       }
@@ -427,9 +436,10 @@ class IconikController(
       asset: IconikAsset,
       mapping: IconikAssetAtom,
       atom: MediaAtom,
-      user: PandaUser
+      user: PandaUser,
+      sourceTitle: Option[String]
   ): Result =
-    IconikMetadataSync.changes(asset, atom, mapping) match {
+    IconikMetadataSync.changes(asset, atom, mapping, sourceTitle) match {
       case None =>
         Ok(Json.obj("status" -> "no changes"))
 
@@ -442,14 +452,15 @@ class IconikController(
             user,
             awsConfig
           ).process()
-          stores.iconikAssetAtomStore
-            .recordSyncedTitle(asset.id, updated.title)
-            .left
-            .foreach(error =>
-              log.warn(
-                s"failed to record synced title for iconik asset ${asset.id}: $error"
+          if (updated.title != atom.title)
+            stores.iconikAssetAtomStore
+              .recordSyncedTitle(asset.id, updated.title)
+              .left
+              .foreach(error =>
+                log.warn(
+                  s"failed to record synced title for iconik asset ${asset.id}: $error"
+                )
               )
-            )
           log.info(
             s"Updated atom ${atom.id} from iconik asset ${asset.id} metadata"
           )
@@ -515,7 +526,13 @@ class IconikController(
                 )
               case Right(_) =>
                 val metadataResult =
-                  syncMetadata(asset, mapping, atom, req.user)
+                  syncMetadata(
+                    asset,
+                    mapping,
+                    atom,
+                    req.user,
+                    Some(asset.title)
+                  )
                 if (metadataResult.header.status == OK)
                   recordPublicationsAndUpload(asset, atom, req.user.email)
                 else Future.successful(metadataResult)

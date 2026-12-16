@@ -21,20 +21,26 @@ class IconikMetadataSyncTest extends AnyFunSuite with Matchers {
   )
 
   test("fills in the title and duration in seconds") {
-    val updated = IconikMetadataSync.changes(asset, atom, mapping)
+    val updated =
+      IconikMetadataSync.changes(asset, atom, mapping, Some(asset.title))
     updated.map(_.title) shouldBe Some("Renamed in Iconik")
     updated.flatMap(_.duration) shouldBe Some(40L)
   }
 
   test("does not overwrite a title edited in MAM") {
     val edited = atom.copy(title = "Edited in MAM", duration = Some(40L))
-    IconikMetadataSync.changes(asset, edited, mapping) shouldBe None
+    IconikMetadataSync.changes(
+      asset,
+      edited,
+      mapping,
+      Some(asset.title)
+    ) shouldBe None
   }
 
   test("does not overwrite an existing duration") {
     val withDuration = atom.copy(duration = Some(12L))
     IconikMetadataSync
-      .changes(asset, withDuration, mapping)
+      .changes(asset, withDuration, mapping, Some(asset.title))
       .flatMap(_.duration) shouldBe Some(12L)
   }
 
@@ -43,7 +49,8 @@ class IconikMetadataSyncTest extends AnyFunSuite with Matchers {
     IconikMetadataSync.changes(
       asset,
       synced,
-      mapping.copy(syncedTitle = Some("Renamed in Iconik"))
+      mapping.copy(syncedTitle = Some("Renamed in Iconik")),
+      Some(asset.title)
     ) shouldBe None
   }
 
@@ -52,9 +59,16 @@ class IconikMetadataSyncTest extends AnyFunSuite with Matchers {
       .changes(
         asset,
         atom.copy(title = "Editorial title"),
-        mapping.copy(syncedTitle = Some("Editorial title"))
+        mapping.copy(syncedTitle = Some("Editorial title")),
+        Some(asset.title)
       )
       .map(_.title) shouldBe Some("Renamed in Iconik")
+  }
+
+  test("keeps the existing title when the source title is missing") {
+    val updated = IconikMetadataSync.changes(asset, atom, mapping, None)
+    updated.map(_.title) shouldBe Some("clip.mp4")
+    updated.flatMap(_.duration) shouldBe Some(40L)
   }
 
   test("reads the duration from the asset and ignores zype_title") {

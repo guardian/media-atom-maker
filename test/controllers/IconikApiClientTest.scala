@@ -143,6 +143,82 @@ class IconikApiClientTest extends AnyFlatSpec with Matchers {
       )
   }
 
+  it should "read the title from the asset's metadata view" in {
+    val wsClient = mock[WSClient]
+    val request = mock[WSRequest]
+    val response = mock[WSResponse]
+    val credentials = IconikCredentials("test-app", "test-token")
+    when(
+      wsClient.url(
+        "https://app.iconik.io/API/metadata/v1/assets/asset%2F1/views/77db75ac-d2ba-11f1-95c1-aa6731a83c5b/"
+      )
+    ).thenReturn(request)
+    when(
+      request.addHttpHeaders(
+        "App-ID" -> credentials.appId,
+        "Auth-Token" -> credentials.token,
+        "Accept" -> "application/json"
+      )
+    ).thenReturn(request)
+    when(request.get()).thenReturn(Future.successful(response))
+    when(response.status).thenReturn(200)
+    val client = new IconikApiClient(wsClient)
+
+    def getTitle =
+      Await.result(client.getMetadataTitle("asset/1", credentials), 5.seconds)
+
+    when(response.json).thenReturn(
+      Json.obj(
+        "metadata_values" -> Json.obj(
+          "zype_title" -> Json.obj(
+            "date_created" -> "2026-12-16T15:56:10.522000+00:00",
+            "field_values" -> Json.arr(Json.obj("value" -> "Changing a title"))
+          )
+        )
+      )
+    )
+    getTitle shouldBe Right(Some("Changing a title"))
+
+    when(response.json).thenReturn(Json.obj("metadata_values" -> Json.obj()))
+    getTitle shouldBe Right(None)
+    when(response.json).thenReturn(
+      Json.obj(
+        "metadata_values" -> Json.obj(
+          "zype_title" -> Json.obj("field_values" -> Json.arr())
+        )
+      )
+    )
+    getTitle shouldBe Right(None)
+    when(response.json).thenReturn(
+      Json.obj(
+        "metadata_values" -> Json.obj(
+          "zype_title" -> Json.obj(
+            "field_values" -> Json.arr(Json.obj("value" -> "  "))
+          )
+        )
+      )
+    )
+    getTitle shouldBe Right(None)
+    when(response.json).thenReturn(
+      Json.obj(
+        "metadata_values" -> Json.obj(
+          "zype_title" -> Json.obj(
+            "field_values" -> Json.arr(Json.obj("value" -> 123))
+          )
+        )
+      )
+    )
+    getTitle shouldBe Left(
+      IconikRequestFailure("Iconik returned invalid metadata for asset asset/1")
+    )
+    when(response.status).thenReturn(503)
+    getTitle shouldBe Left(
+      IconikRequestFailure(
+        "Iconik returned HTTP 503 for metadata of asset asset/1"
+      )
+    )
+  }
+
   it should "set an asset's external reference with a PATCH" in {
     val wsClient = mock[WSClient]
     val request = mock[WSRequest]
