@@ -121,25 +121,13 @@ export class IconikWebhookIngestion extends GuStack {
 			methodResponses: [{ statusCode: '200' }, { statusCode: '500' }],
 		};
 
-		api.root
-			.addResource('webhook')
-			.addMethod('POST', sqsIntegration('test'), methodOptions);
-
 		const asset = api.root.addResource('asset');
-		asset
-			.addResource('create')
-			.addMethod('POST', sqsIntegration('asset/create'), methodOptions);
 		asset
 			.addResource('publish')
 			.addMethod('POST', sqsIntegration('asset/publish'), methodOptions);
 		asset
 			.addResource('update')
 			.addMethod('POST', sqsIntegration('asset/update'), methodOptions);
-
-		api.root
-			.addResource('file')
-			.addResource('update')
-			.addMethod('POST', sqsIntegration('file/update'), methodOptions);
 
 		const apiKey = api.addApiKey('ApiKey', {
 			apiKeyName: `${app}-${stage}`,
@@ -201,16 +189,6 @@ export class IconikWebhookIngestion extends GuStack {
 			actionsEnabled: stage === 'PROD',
 		}).addAlarmAction(new SnsAction(alertTopic));
 
-		new CfnOutput(this, 'WebhookUrl', {
-			value: api.urlForPath('/webhook'),
-			description: 'URL to configure as the Iconik test webhook target',
-		});
-
-		new CfnOutput(this, 'AssetCreateWebhookUrl', {
-			value: api.urlForPath('/asset/create'),
-			description: 'URL to configure as the Iconik asset create webhook target',
-		});
-
 		new CfnOutput(this, 'AssetPublishWebhookUrl', {
 			value: api.urlForPath('/asset/publish'),
 			description:
@@ -221,12 +199,6 @@ export class IconikWebhookIngestion extends GuStack {
 			value: api.urlForPath('/asset/update'),
 			description:
 				'URL to configure as the Iconik asset metadata update webhook target',
-		});
-
-		new CfnOutput(this, 'FileUpdateWebhookUrl', {
-			value: api.urlForPath('/file/update'),
-			description:
-				'URL to configure as the Iconik file create/update webhook target',
 		});
 
 		new CfnOutput(this, 'ApiKeyId', {
