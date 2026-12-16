@@ -507,7 +507,7 @@ class VideoDisplay extends React.Component<Props, State> {
         <ManagementTabPanel video={video} updateVideo={this.updateVideo} />
         <IconikTabPanel video={video} />
         <PlutoTabPanel video={video} />
-        <PublicationsTabPanel />
+        <PublicationsTabPanel atomId={video.id} />
       </Tabs>
     );
   }

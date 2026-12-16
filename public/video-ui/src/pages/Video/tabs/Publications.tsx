@@ -1,10 +1,15 @@
 import moment from 'moment';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Tab, TabPanel } from 'react-tabs';
 import {
   getIconikPublications,
   IconikPublication
 } from '../../../services/IconikApi';
+import {
+  createInstagramContainer,
+  getInstagramContainer,
+  publishInstagramContainer
+} from '../../../services/AtomToInstagramApi';
 
 export const PublicationsTab = (props: React.ComponentProps<typeof Tab>) => (
   <Tab {...props}>Off-platform publications</Tab>
@@ -12,15 +17,110 @@ export const PublicationsTab = (props: React.ComponentProps<typeof Tab>) => (
 
 PublicationsTab.tabsRole = Tab.tabsRole;
 
-export const PublicationsTabPanel = (
-  props: Omit<React.ComponentProps<typeof TabPanel>, 'children'>
-) => (
+export const PublicationsTabPanel = ({
+  atomId,
+  ...props
+}: Omit<React.ComponentProps<typeof TabPanel>, 'children'> & {
+  atomId: string;
+}) => (
   <TabPanel {...props}>
+    <PublishToInstagram atomId={atomId} />
     <Publications />
   </TabPanel>
 );
 
 PublicationsTabPanel.tabsRole = TabPanel.tabsRole;
+
+type InstagramState =
+  | { status: 'idle' }
+  | { status: 'working'; message: string }
+  | { status: 'done'; permalink?: string }
+  | { status: 'error'; message: string };
+
+const POLL_INTERVAL_MS = 3000;
+const POLL_TIMEOUT_MS = 5 * 60 * 1000;
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+function PublishToInstagram({ atomId }: { atomId: string }) {
+  const [state, setState] = useState<InstagramState>({ status: 'idle' });
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const update = (next: InstagramState) => {
+    if (mounted.current) {
+      setState(next);
+    }
+  };
+
+  const publish = async () => {
+    try {
+      update({ status: 'working', message: 'Creating Instagram post...' });
+      const { containerId } = await createInstagramContainer(atomId);
+
+      update({
+        status: 'working',
+        message: 'Instagram is processing video...'
+      });
+      const deadline = Date.now() + POLL_TIMEOUT_MS;
+      for (;;) {
+        const container = await getInstagramContainer(containerId);
+        if (container.failed) {
+          throw new Error(
+            `Instagram could not process the video (${container.detail ?? container.status})`
+          );
+        }
+        if (container.finished) {
+          break;
+        }
+        if (Date.now() > deadline) {
+          throw new Error('Timed out waiting for Instagram to process video');
+        }
+        await sleep(POLL_INTERVAL_MS);
+      }
+
+      update({ status: 'working', message: 'Publishing...' });
+      const published = await publishInstagramContainer(containerId);
+      update({ status: 'done', permalink: published.permalink });
+    } catch (e) {
+      console.error('Failed to publish to Instagram', e);
+      update({
+        status: 'error',
+        message:
+          e instanceof Error ? e.message : 'Failed to publish to Instagram'
+      });
+    }
+  };
+
+  return (
+    <div style={{ marginBottom: '20px' }}>
+      <button
+        className="btn"
+        onClick={publish}
+        disabled={state.status === 'working'}
+      >
+        Publish to Instagram
+      </button>{' '}
+      {state.status === 'working' && <span>{state.message}</span>}
+      {state.status === 'error' && <span>{state.message}</span>}
+      {state.status === 'done' && (
+        <span>
+          Published.{' '}
+          {state.permalink && (
+            <a href={state.permalink} target="_blank" rel="noreferrer">
+              View post
+            </a>
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
 
 const platformNames: Record<string, string> = {
   tiktok: 'TikTok',

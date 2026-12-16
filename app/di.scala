@@ -10,6 +10,7 @@ import com.gu.media.aws.{AwsCredentials, S3Access, SecretsManagerAccess}
 import com.gu.media.config.{Code, Stage}
 import com.gu.media.telemetry.{Telemetry, HMACClient}
 import com.gu.media.{Capi, MediaAtomMakerPermissionsProvider, Settings}
+import com.gu.media.instagram.{InstagramApiClient, InstagramCredentials}
 import com.gu.media.iconik.{
   DynamoIconikAtomStore,
   IconikApiClient,
@@ -170,6 +171,34 @@ class MediaAtomMaker(context: Context)
 
     IconikCredentials.fromSecret(secretValue)
   }
+  // Optional, so that Instagram publishing can be left unconfigured. For local
+  // development, instagram.accountId and instagram.token can be set directly
+  private val instagramCredentials = aws
+    .getString("aws.secretsmanager.instagramCredentials")
+    .map { secretArn =>
+      aws.getSecret(secretArn) match {
+        case Success(value) if value != null && value.nonEmpty =>
+          InstagramCredentials.fromSecret(value)
+        case Success(_) =>
+          throw new IllegalStateException(
+            "Instagram credentials secret is empty"
+          )
+        case Failure(error) =>
+          throw new IllegalStateException(
+            "Failed to retrieve Instagram credentials from Secrets Manager",
+            error
+          )
+      }
+    }
+    .orElse {
+      for {
+        accountId <- aws.getString("instagram.accountId")
+        token <- aws.getString("instagram.token")
+      } yield InstagramCredentials(accountId, token)
+    }
+  private val instagramApiClient = new InstagramApiClient(wsClient)(
+    controllerComponents.executionContext
+  )
   private val iconikApiClient = new IconikApiClient(wsClient)(
     controllerComponents.executionContext
   )
@@ -283,6 +312,13 @@ class MediaAtomMaker(context: Context)
     iconikFileUploader,
     controllerComponents
   )
+  private val instagramController = new InstagramController(
+    hmacAuthActions,
+    stores,
+    instagramApiClient,
+    instagramCredentials,
+    controllerComponents
+  )
   private val iconikValidationController = new IconikValidationController(
     hmacAuthActions,
     iconikValidationService,
@@ -309,6 +345,7 @@ class MediaAtomMaker(context: Context)
     plutoController,
     iconikController,
     iconikAssetController,
+    instagramController,
     iconikValidationController,
     uploads,
     youTubeController,
