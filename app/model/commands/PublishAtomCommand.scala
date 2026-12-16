@@ -88,35 +88,48 @@ case class PublishAtomCommand(
           case Some(asset) =>
             val publishedAtom = getPublishedAtom()
 
-            val adSettings = AdSettings(
-              youtube.minDurationForAds,
-              youtube.minDurationForMidroll,
-              previewAtom
-            )
-            val status = getResultingPrivacyStatus(previewAtom, publishedAtom)
+            if (
+              publishedAtom.isEmpty &&
+              previewAtom.privacyStatus.contains(PrivacyStatus.Public) &&
+              !userCanMakeVideoPublic(previewAtom, user)
+            ) {
+              log.error(
+                s"Unable to publish atom as public without permission. atom=${previewAtom.id} user=${user.email}"
+              )
+              AtomPublishForbidden(
+                "You do not have permission to publish this video as public"
+              )
+            } else {
+              val adSettings = AdSettings(
+                youtube.minDurationForAds,
+                youtube.minDurationForMidroll,
+                previewAtom
+              )
+              val status = getResultingPrivacyStatus(previewAtom, publishedAtom)
 
-            val updatedPreviewAtom =
-              if (
-                publishedAtom.isDefined || previewAtom.publishSettings.retainYoutubeFurniture
-              ) {
-                previewAtom.copy(
-                  blockAds = adSettings.blockAds,
-                  privacyStatus = Some(status)
-                )
-              } else {
-                // On first publish, set YouTube title and description to that of the Atom unless retainYoutubeFurniture is explicitly set to true.
-                // This is because there's no guarantee that the YouTube furniture gets subbed before publication and can result in draft furniture being used
-                previewAtom.copy(
-                  blockAds = adSettings.blockAds,
-                  privacyStatus = Some(status),
-                  youtubeTitle = previewAtom.title,
-                  youtubeDescription =
-                    YoutubeDescription.clean(previewAtom.description)
-                )
+              val updatedPreviewAtom =
+                if (
+                  publishedAtom.isDefined || previewAtom.publishSettings.retainYoutubeFurniture
+                ) {
+                  previewAtom.copy(
+                    blockAds = adSettings.blockAds,
+                    privacyStatus = Some(status)
+                  )
+                } else {
+                  // On first publish, set YouTube title and description to that of the Atom unless retainYoutubeFurniture is explicitly set to true.
+                  // This is because there's no guarantee that the YouTube furniture gets subbed before publication and can result in draft furniture being used
+                  previewAtom.copy(
+                    blockAds = adSettings.blockAds,
+                    privacyStatus = Some(status),
+                    youtubeTitle = previewAtom.title,
+                    youtubeDescription =
+                      YoutubeDescription.clean(previewAtom.description)
+                  )
+                }
+
+              updateYouTube(publishedAtom, updatedPreviewAtom, asset).map {
+                atomWithYoutubeUpdates => publish(atomWithYoutubeUpdates, user)
               }
-
-            updateYouTube(publishedAtom, updatedPreviewAtom, asset).map {
-              atomWithYoutubeUpdates => publish(atomWithYoutubeUpdates, user)
             }
           case _ => Future.successful(publish(previewAtom, user))
         }
