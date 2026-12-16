@@ -408,18 +408,15 @@ class IconikController(
         created.fold(Future.successful, f(mapping, _))
     }
 
-  /** Called when the asset's metadata changes in Iconik. Fills in the atom's
-    * title and duration from the asset, without overwriting edits made in MAM.
-    */
   def receiveMetadataUpdated(assetId: String): Action[AnyContent] =
-    APIHMACAuthAction.async { implicit req =>
+    APIHMACAuthAction.async {
       webhookSwitch {
-        withAsset(assetId) { asset =>
-          withExistingAtom(assetId) { (mapping, atom) =>
-            linkAtomInIconik(asset, mapping.atomId)
-            Future.successful(syncMetadata(asset, mapping, atom, req.user))
-          }
-        }
+        log.info(
+          s"Ignoring Iconik metadata update for asset $assetId: metadata sync is not available yet"
+        )
+        Future.successful(
+          Ok(Json.obj("status" -> "metadata sync not available"))
+        )
       }
     }
 
@@ -462,40 +459,6 @@ class IconikController(
           )
         } catch {
           commandExceptionAsResult
-        }
-    }
-
-  private def withExistingAtom(assetId: String)(
-      f: (IconikAssetAtom, MediaAtom) => Future[Result]
-  ): Future[Result] =
-    stores.iconikAssetAtomStore.getByAssetId(assetId) match {
-      case Left(error) =>
-        log.error(
-          s"dynamo failure getting iconik asset $assetId mapping: ${DynamoReadError.describe(error)}"
-        )
-        Future.successful(
-          ServiceUnavailable(errorJson("Failed to access DynamoDB"))
-        )
-      case Right(None) =>
-        log.info(s"Ignoring metadata for unpublished iconik asset $assetId")
-        Future.successful(Ok(Json.obj("status" -> "asset has no atom")))
-      case Right(Some(mapping)) =>
-        previewDataStore.getAtom(mapping.atomId) match {
-          case Right(atom) =>
-            f(
-              mapping,
-              MediaAtom.fromThrift(
-                atom,
-                MediaAtomPublishSettings(mapping.atomId)
-              )
-            )
-          case Left(error) =>
-            log.warn(
-              s"Failed to get atom ${mapping.atomId} for iconik asset $assetId: ${error.msg}"
-            )
-            Future.successful(
-              ServiceUnavailable(errorJson("Failed to fetch atom"))
-            )
         }
     }
 

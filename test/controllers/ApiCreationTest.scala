@@ -7,7 +7,6 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.gu.atom.data.{
   IDNotFound,
-  VersionConflictError,
   PreviewDynamoDataStoreV2,
   PublishedDynamoDataStoreV2
 }
@@ -1385,82 +1384,40 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     publishSettings = MediaAtomPublishSettings("atom-1")
   )
 
-  "POST /api/iconik/assets/:id/metadata" should "fill in the atom's title and duration" in withApp {
+  "POST /api/iconik/assets/:id/metadata" should "log and acknowledge updates without syncing" in withApp {
     app =>
-      givenExistingAtom(app, metadataAsset, existingAtom, Some("clip.mp4"))
-
-      val result = route(app.application, metadataRequest).get
-      status(result) shouldBe OK
-      val saved = ArgumentCaptor.forClass(classOf[Atom])
-      verify(app.preview).updateAtom(saved.capture())
-      val updated = MediaAtom
-        .fromThrift(saved.getValue, MediaAtomPublishSettings("atom-1"))
-      updated.title shouldBe "Editorial title"
-      updated.duration shouldBe Some(40L)
-      verify(app.iconikAssetAtomStore)
-        .recordSyncedTitle("asset-123", "Editorial title")
-      verify(app.preview, never).createAtom(any[Atom])
+      val logger = app.iconik.log.asInstanceOf[Logger]
+      val appender = new ListAppender[ILoggingEvent]()
+      appender.start()
+      logger.addAppender(appender)
+      try {
+        val result = route(app.application, metadataRequest).get
+        status(result) shouldBe OK
+        contentAsJson(result) shouldBe Json.obj(
+          "status" -> "metadata sync not available"
+        )
+        appender.list.asScala.map(_.getFormattedMessage) should contain(
+          "Ignoring Iconik metadata update for asset asset-123: metadata sync is not available yet"
+        )
+        verifyZeroInteractions(
+          app.iconikAssetClient,
+          app.iconikAssetAtomStore,
+          app.preview
+        )
+      } finally {
+        logger.detachAppender(appender)
+        appender.stop()
+      }
   }
 
-  it should "not create an atom for an asset that has not been published" in withApp {
-    app =>
-      when(
-        app.iconikAssetClient.getAsset(metadataAsset.id, app.iconikCredentials)
-      )
-        .thenReturn(Future.successful(Right(Some(metadataAsset))))
-      when(app.iconikAssetAtomStore.getByAssetId(metadataAsset.id))
-        .thenReturn(Right(None))
-
-      status(route(app.application, metadataRequest).get) shouldBe OK
-      verify(app.iconikAssetAtomStore, never)
-        .getOrClaim(any[String], any[String], any[String])
-      verify(app.preview, never).createAtom(any[Atom])
-  }
-
-  it should "retry when the mapped atom is not available yet" in withApp {
-    app =>
-      givenExistingAtom(app, metadataAsset, existingAtom, Some("clip.mp4"))
-      when(app.preview.getAtom(existingAtom.id)).thenReturn(Left(IDNotFound))
-
+  it should "respect the webhook switch" in {
+    val app = new TestComponents(hmacInstant, iconikWebhookEnabled = false)
+    running(app.application) {
       status(
         route(app.application, metadataRequest).get
       ) shouldBe SERVICE_UNAVAILABLE
-      verify(app.preview, never).createAtom(any[Atom])
-  }
-
-  it should "not overwrite a title edited in MAM" in withApp { app =>
-    givenExistingAtom(
-      app,
-      metadataAsset,
-      existingAtom.copy(title = "Edited in MAM", duration = Some(40L)),
-      Some("clip.mp4")
-    )
-
-    val result = route(app.application, metadataRequest).get
-    status(result) shouldBe OK
-    contentAsJson(result) shouldBe Json.obj("status" -> "no changes")
-    verify(app.preview, never).updateAtom(any[Atom])
-    verify(app.iconikAssetAtomStore, never)
-      .recordSyncedTitle(any[String], any[String])
-  }
-
-  it should "return 409 so the webhook is retried on a version conflict" in withApp {
-    app =>
-      givenExistingAtom(app, metadataAsset, existingAtom, Some("clip.mp4"))
-      when(app.preview.updateAtom(any[Atom]))
-        .thenReturn(Left(VersionConflictError(1L)))
-
-      status(route(app.application, metadataRequest).get) shouldBe CONFLICT
-      verify(app.iconikAssetAtomStore, never)
-        .recordSyncedTitle(any[String], any[String])
-  }
-
-  it should "return 502 when Iconik can't be reached" in withApp { app =>
-    when(app.iconikAssetClient.getAsset("asset-123", app.iconikCredentials))
-      .thenReturn(Future.successful(Left(IconikRequestFailure("boom", None))))
-
-    status(route(app.application, metadataRequest).get) shouldBe BAD_GATEWAY
-    verifyZeroInteractions(app.iconikAssetAtomStore)
+      verifyZeroInteractions(app.iconikAssetClient, app.iconikAssetAtomStore)
+    }
   }
 
   it should "reject missing credentials" in withApp { app =>
