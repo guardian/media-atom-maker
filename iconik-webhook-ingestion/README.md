@@ -24,6 +24,11 @@ do not process the event. Deploy MAM with these endpoints before sending
 webhooks, otherwise requests will be retried and eventually move to the
 dead-letter queue.
 
+The `iconik.socials.ingeration.enabled` MAM configuration defaults to `false` and is
+reserved for the new mutating webhook handlers. It does not change the
+existing log-only endpoints. Enable it in the stage's configuration only
+after deploying the complete integration.
+
 Successful requests are acknowledged. Invalid JSON is logged and discarded.
 Other HTTP errors and network failures are reported as individual batch
 failures, retried by SQS, and eventually sent to the dead-letter queue.
