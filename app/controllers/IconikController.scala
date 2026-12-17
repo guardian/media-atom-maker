@@ -198,14 +198,28 @@ class IconikController(
       socialsIntegrationFeatureSwitch {
         withAsset(assetId) { asset =>
           withAtom(asset, req.user) { (mapping, _) =>
-            Future.successful(
-              Ok(
-                Json.obj(
-                  "assetId" -> mapping.assetId,
-                  "atomId" -> mapping.atomId
-                )
-              )
-            )
+            val atomUrl =
+              s"https://${config.getString("host")}/videos/${mapping.atomId}"
+            iconikAssetClient
+              .setAssetAtomUrl(assetId, atomUrl, iconikCredentials)
+              .map {
+                case Right(_) =>
+                  Ok(
+                    Json.obj(
+                      "assetId" -> mapping.assetId,
+                      "atomId" -> mapping.atomId
+                    )
+                  )
+                case Left(failure) =>
+                  val message =
+                    s"Failed to update Atom URL for Iconik asset $assetId"
+                  failure.cause.fold(
+                    log.error(s"$message: ${failure.message}")
+                  )(log.error(message, _))
+                  BadGateway(
+                    errorJson("Failed to update Atom URL in Iconik")
+                  )
+              }
           }
         }
       }

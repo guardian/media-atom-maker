@@ -21,6 +21,12 @@ trait IconikAssetClient {
       assetId: String,
       credentials: IconikCredentials
   ): Future[Either[IconikRequestFailure, Option[IconikAsset]]]
+
+  def setAssetAtomUrl(
+      assetId: String,
+      atomUrl: String,
+      credentials: IconikCredentials
+  ): Future[Either[IconikRequestFailure, Unit]]
 }
 
 trait IconikFileClient {
@@ -133,7 +139,7 @@ class IconikApiClient(
         )
       }
 
-      def setAssetAtomUrl(
+      override def setAssetAtomUrl(
           assetId: String,
           atomUrl: String,
           credentials: IconikCredentials

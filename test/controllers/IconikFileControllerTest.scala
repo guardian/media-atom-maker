@@ -1,6 +1,7 @@
 package controllers
 
 import com.gu.atom.data.{IDConflictError, IDNotFound, PreviewDynamoDataStoreV2}
+import com.gu.atom.publish.AtomPublisher
 import com.gu.media.{MediaAtomMakerPermissionsProvider, TestHelpers}
 import com.gu.media.iconik.{
   IconikAsset,
@@ -9,6 +10,7 @@ import com.gu.media.iconik.{
   IconikAssetClient,
   IconikCredentials,
   IconikFile,
+  IconikRequestFailure,
   IconikSyncService
 }
 import com.gu.media.model.MediaAtom
@@ -25,6 +27,7 @@ import org.mockito.ArgumentMatchers.{any, eq => eqTo}
 import org.mockito.MockitoSugar.{
   mock,
   never,
+  times,
   verify,
   verifyZeroInteractions,
   when
@@ -46,11 +49,13 @@ import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import scala.concurrent.{ExecutionContext, Future}
+import scala.util.Success
 
 class IconikFileControllerTest extends AnyFlatSpec with Matchers {
   private val instant = Instant.parse("2026-09-20T15:00:00Z")
   private val date = "Sun, 20 Sep 2026 15:00:00 GMT"
   private val path = "/api/iconik/assets/asset-123/file"
+  private val atomPath = "/api/iconik/assets/asset-123/atom"
   private val secret = "test-secret"
   private val file =
     IconikFile("file-1", "clip.mp4", 1024L, None, Some("CLOSED"))
@@ -62,6 +67,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
     val components = Helpers.stubControllerComponents()
     val stores = mock[DataStores]
     val preview = mock[PreviewDynamoDataStoreV2]
+    val previewPublisher = mock[AtomPublisher]
     val mappings = mock[IconikAssetAtomStore]
     val assetClient = mock[IconikAssetClient]
     val uploader = mock[IconikFileUploader]
@@ -88,6 +94,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
       )
     )
     when(stores.preview).thenReturn(preview)
+    when(stores.previewPublisher).thenReturn(previewPublisher)
     when(stores.iconikAssetAtomStore).thenReturn(mappings)
     when(assetClient.getAsset(asset.id, credentials))
       .thenReturn(Future.successful(Right(Some(asset))))
@@ -109,7 +116,10 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
 
     val controller = new IconikController(
       ConfigFactory.parseString(
-        s"iconik.socials.intergration.enabled = $enabled"
+        s"""
+           |iconik.socials.intergration.enabled = $enabled
+           |host = "example.test"
+           |""".stripMargin
       ),
       mock[AWSConfig],
       auth,
@@ -121,13 +131,13 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
       components
     )
 
-    def request = {
+    def requestFor(requestPath: String) = {
       val mac = Mac.getInstance("HmacSHA256")
       mac.init(new SecretKeySpec(secret.getBytes(UTF_8), "HmacSHA256"))
       val token = Base64.getEncoder.encodeToString(
-        mac.doFinal(s"$date\n$path".getBytes(UTF_8))
+        mac.doFinal(s"$date\n$requestPath".getBytes(UTF_8))
       )
-      FakeRequest(PUT, path).withHeaders(
+      FakeRequest(PUT, requestPath).withHeaders(
         "X-Gu-Tools-HMAC-Date" -> date,
         "X-Gu-Tools-HMAC-Token" -> s"HMAC $token",
         "X-Gu-Tools-Service-Name" -> "test-webhook"
@@ -139,7 +149,10 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
         any[ExecutionContext]
       )
 
-    def call = controller.createOrUpdateFile(asset.id).apply(request)
+    def call = controller.createOrUpdateFile(asset.id).apply(requestFor(path))
+
+    def callAtom =
+      controller.createOrUpdateAtom(asset.id).apply(requestFor(atomPath))
   }
 
   "createOrUpdateFile" should "start an upload once for repeated requests" in {
@@ -250,5 +263,53 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
       f.controller.createOrUpdateFile(asset.id).apply(FakeRequest(PUT, path))
     ) shouldBe UNAUTHORIZED
     verifyZeroInteractions(f.assetClient, f.mappings, f.uploader)
+  }
+
+  "createOrUpdateAtom" should "write the URL of an existing atom to Iconik" in {
+    val f = new Fixture()
+    val atomUrl = "https://example.test/videos/atom-1"
+    when(f.mappings.getOrClaim(eqTo(asset.id), any[String]))
+      .thenReturn(Right(mapping))
+    when(f.assetClient.setAssetAtomUrl(asset.id, atomUrl, f.credentials))
+      .thenReturn(Future.successful(Right(())))
+
+    val result = f.callAtom
+    status(result) shouldBe OK
+    (contentAsJson(result) \ "atomId").as[String] shouldBe mapping.atomId
+    verify(f.assetClient).setAssetAtomUrl(asset.id, atomUrl, f.credentials)
+  }
+
+  it should "write the URL after creating an atom" in {
+    val f = new Fixture()
+    val atomUrl = "https://example.test/videos/atom-1"
+    when(f.mappings.getOrClaim(eqTo(asset.id), any[String]))
+      .thenReturn(Right(mapping))
+    when(f.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
+    when(f.preview.createAtom(any())).thenReturn(Right(atom.asThrift))
+    when(f.previewPublisher.publishAtomEvent(any())).thenReturn(Success(()))
+    when(f.assetClient.setAssetAtomUrl(asset.id, atomUrl, f.credentials))
+      .thenReturn(Future.successful(Right(())))
+
+    status(f.callAtom) shouldBe OK
+    verify(f.preview).createAtom(any())
+    verify(f.assetClient).setAssetAtomUrl(asset.id, atomUrl, f.credentials)
+  }
+
+  it should "return an error and retry the Iconik update for an existing atom" in {
+    val f = new Fixture()
+    val atomUrl = "https://example.test/videos/atom-1"
+    when(f.mappings.getOrClaim(eqTo(asset.id), any[String]))
+      .thenReturn(Right(mapping))
+    when(f.assetClient.setAssetAtomUrl(asset.id, atomUrl, f.credentials))
+      .thenReturn(
+        Future.successful(Left(IconikRequestFailure("Iconik unavailable"))),
+        Future.successful(Right(()))
+      )
+
+    status(f.callAtom) shouldBe BAD_GATEWAY
+    status(f.callAtom) shouldBe OK
+    verify(f.assetClient, times(2))
+      .setAssetAtomUrl(asset.id, atomUrl, f.credentials)
+    verify(f.preview, never).createAtom(any())
   }
 }
