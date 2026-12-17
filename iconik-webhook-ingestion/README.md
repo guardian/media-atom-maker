@@ -4,10 +4,10 @@ The Lambda reads messages from SQS and sends their original JSON bodies to MAM,
 signed with HMAC. API Gateway tags each message with a `webhookType` SQS message
 attribute, which the Lambda uses to pick the MAM endpoint:
 
-| API Gateway path      | `webhookType`   | MAM endpoint                                      |
-| --------------------- | --------------- | ------------------------------------------------- |
+| API Gateway path      | `webhookType`   | MAM endpoint                                                                            |
+| --------------------- | --------------- | --------------------------------------------------------------------------------------- |
 | `POST /asset/publish` | `asset/publish` | `PUT /api/iconik/assets/<asset ID>/atom`, then `PUT /api/iconik/assets/<asset ID>/file` |
-| `POST /asset/update`  | `asset/update`  | `PUT /api/iconik/assets/<asset ID>/metadata`     |
+| `POST /asset/update`  | `asset/update`  | `PUT /api/iconik/assets/<asset ID>/metadata`                                            |
 
 Messages with missing or `test` attributes, unknown types, legacy create and
 file events, and publish or metadata events without a valid asset ID are logged
@@ -24,7 +24,7 @@ metadata, and those events will not be replayed. Deploy the MAM handlers before
 routing webhooks to them; otherwise messages will be retried and eventually move
 to the dead-letter queue.
 
-The `iconik.socials.ingeration.enabled` MAM configuration defaults to `false` and is
+The `iconik.socials.intergration.enabled` MAM configuration defaults to `false` and is
 used by the asset-to-atom handler; the file and metadata placeholders remain
 log-only. While the switch is disabled, publish requests are retried and
 eventually move to the dead-letter queue. Enable it only after
