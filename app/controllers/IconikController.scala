@@ -37,7 +37,11 @@ import play.api.mvc.{
 import scala.concurrent.{ExecutionContext, Future}
 import scala.util.control.NonFatal
 import java.util.UUID.randomUUID
-import util.{AWSConfig, IconikFileUploader, IconikWebhookSwitch}
+import util.{
+  AWSConfig,
+  IconikFileUploader,
+  IconikSocialsIntegrationFeatureSwitch
+}
 import views.html.helper.CSRF
 
 class IconikController(
@@ -60,7 +64,7 @@ class IconikController(
   private implicit val executionContext: ExecutionContext =
     controllerComponents.executionContext
 
-  private val webhookSwitch = new IconikWebhookSwitch(config)
+  private val webhookSwitch = new IconikSocialsIntegrationFeatureSwitch(config)
 
   def getWorkingGroup(groupId: String): Action[AnyContent] = APIAuthAction {
     stores.iconikDataStore.getWorkingGroup(groupId) match {

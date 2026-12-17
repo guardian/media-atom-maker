@@ -25,7 +25,7 @@ syncing, and will not be replayed. Deploy the MAM handlers before routing
 webhooks to them; otherwise messages will be retried and eventually move to the
 dead-letter queue.
 
-The `iconik.webhook.enabled` MAM configuration defaults to `false` and is
+The `iconik.socials.ingeration.enabled` MAM configuration defaults to `false` and is
 used by the atom and file handlers; the metadata placeholder remains log-only.
 While the switch is disabled, publish requests are retried and
 eventually move to the dead-letter queue. Enable it only after
