@@ -6,21 +6,22 @@ attribute, which the Lambda uses to pick the MAM endpoint:
 
 | API Gateway path      | `webhookType`   | MAM endpoint                                      |
 | --------------------- | --------------- | ------------------------------------------------- |
-| `POST /asset/publish` | `asset/publish` | `POST /api/iconik/assets/<asset ID>/publications` |
-| `POST /asset/update`  | `asset/update`  | `POST /api/iconik/assets/<asset ID>/metadata`     |
+| `POST /asset/publish` | `asset/publish` | `PUT /api/iconik/assets/<asset ID>/atom`, then `PUT /api/iconik/assets/<asset ID>/file` |
+| `POST /asset/update`  | `asset/update`  | `PUT /api/iconik/assets/<asset ID>/metadata`     |
 
-For messages already in SQS, missing or `test` attributes still route to the
-MAM test endpoint. Unknown types, legacy create and file events, and publish or
-metadata events without a valid asset ID are logged and discarded.
+Messages with missing or `test` attributes, unknown types, legacy create and
+file events, and publish or metadata events without a valid asset ID are logged
+and discarded.
 
 It reads the hostname and
 HMAC secret from Secrets Manager at
 `media-service/<STAGE>/media-atom-maker/hostname` and
 `media-service/<STAGE>/media-atom-maker/hmac-secret`.
 
-The publish and metadata endpoints are not implemented yet. Do not configure
-Iconik to send these webhooks until their MAM handlers are deployed and enabled;
-otherwise messages will be retried and eventually move to the dead-letter queue.
+The atom, file and metadata endpoints currently only log and acknowledge valid
+JSON; they do not create or update atoms or upload files. Deploy the MAM
+handlers before routing webhooks to them; otherwise messages will be retried
+and eventually move to the dead-letter queue.
 
 The `iconik.webhook.enabled` MAM configuration defaults to `false` and is
 reserved for the new mutating webhook handlers. It does not change the
@@ -32,7 +33,9 @@ Other HTTP errors and network failures are reported as individual batch
 failures, retried by SQS, and eventually sent to the dead-letter queue.
 If secrets cannot be read, the whole batch is retried. SQS delivery is
 at least once, so MAM must tolerate duplicate webhooks. Discarded messages
-with valid JSON are logged with their payloads.
+with valid JSON are logged with their payloads. Publish endpoints are called in
+order; if either fails, the whole message is retried and an earlier successful
+endpoint may be called again.
 
 To check and build it:
 
