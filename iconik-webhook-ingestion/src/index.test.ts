@@ -141,6 +141,28 @@ describe('handler', () => {
     }
   );
 
+  it('retries the publish message when the file endpoint cannot find the atom', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+
+    await expect(
+      handler({
+        Records: [
+          record('publish', '{"object_id":"31e32478"}', 'asset/publish')
+        ]
+      })
+    ).resolves.toEqual({
+      batchItemFailures: [{ itemIdentifier: 'publish' }]
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      'https://mam.example/api/iconik/assets/31e32478/file',
+      expect.anything()
+    );
+  });
+
   it.each([
     [
       'data.asset_id',
