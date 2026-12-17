@@ -9,8 +9,8 @@ import scala.concurrent.Future
 
 class IconikSocialsIntegrationFeatureSwitch(config: Config) extends Logging {
   private val enabled =
-    config.hasPath("iconik.socials.ingeration.enabled") &&
-      config.getBoolean("iconik.socials.ingeration.enabled")
+    config.hasPath("iconik.socials.intergration.enabled") &&
+      config.getBoolean("iconik.socials.intergration.enabled")
 
   def apply(action: => Future[Result]): Future[Result] =
     if (enabled) action
