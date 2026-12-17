@@ -53,7 +53,7 @@ class IconikController(
   private implicit val executionContext: ExecutionContext =
     controllerComponents.executionContext
 
-  private val webhookSwitch = new IconikSocialsIntegrationFeatureSwitch(config)
+  private val socialsIntegrationFeatureSwitch = new IconikSocialsIntegrationFeatureSwitch(config)
 
   def getWorkingGroup(groupId: String): Action[AnyContent] = APIAuthAction {
     stores.iconikDataStore.getWorkingGroup(groupId) match {
@@ -164,7 +164,7 @@ class IconikController(
 
   def createOrUpdateAtom(assetId: String): Action[AnyContent] =
     APIHMACAuthAction.async { implicit req =>
-      webhookSwitch {
+      socialsIntegrationFeatureSwitch {
         iconikAssetClient.getAsset(assetId, iconikCredentials).map {
           case Left(failure) =>
             val message = s"failed to get iconik asset $assetId"
