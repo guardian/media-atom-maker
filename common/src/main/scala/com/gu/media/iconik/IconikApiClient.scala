@@ -38,7 +38,7 @@ class IconikApiClient(
     extends IconikCollectionClient
     with IconikAssetClient
     with IconikFileClient {
-  private val atomUrlMetadataViewId = "463ad25e-cadb-11f1-827b-468ae737abf3"
+  private val atomUrlMetadataViewId = "77db75ac-d2ba-11f1-95c1-aa6731a83c5b"
 
   // Lives in the separate Iconik Files API. The response is a file object whose
   // `url` is a pre-signed S3 URL.
