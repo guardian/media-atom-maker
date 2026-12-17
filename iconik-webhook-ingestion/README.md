@@ -24,7 +24,7 @@ metadata, and those events will not be replayed. Deploy the MAM handlers before
 routing webhooks to them; otherwise messages will be retried and eventually move
 to the dead-letter queue.
 
-The `iconik.webhook.enabled` MAM configuration defaults to `false` and is
+The `iconik.socials.ingeration.enabled` MAM configuration defaults to `false` and is
 used by the asset-to-atom handler; the file and metadata placeholders remain
 log-only. While the switch is disabled, publish requests are retried and
 eventually move to the dead-letter queue. Enable it only after

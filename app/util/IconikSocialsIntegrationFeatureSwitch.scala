@@ -7,10 +7,10 @@ import play.api.mvc.{Result, Results}
 
 import scala.concurrent.Future
 
-class IconikWebhookSwitch(config: Config) extends Logging {
+class IconikSocialsIntegrationFeatureSwitch(config: Config) extends Logging {
   private val enabled =
-    config.hasPath("iconik.webhook.enabled") &&
-      config.getBoolean("iconik.webhook.enabled")
+    config.hasPath("iconik.socials.ingeration.enabled") &&
+      config.getBoolean("iconik.socials.ingeration.enabled")
 
   def apply(action: => Future[Result]): Future[Result] =
     if (enabled) action
