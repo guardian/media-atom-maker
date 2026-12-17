@@ -194,6 +194,7 @@ class IconikController(
               case Right(mapping) =>
                 try {
                   CreateAtomFromIconikAssetCommand(
+                    asset.id,
                     mapping.atomId,
                     asset.title,
                     stores,

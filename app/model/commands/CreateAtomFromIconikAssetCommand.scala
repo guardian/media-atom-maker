@@ -36,6 +36,7 @@ import scala.util.{Failure, Success}
   * if the atom already exists it is returned unchanged.
   */
 case class CreateAtomFromIconikAssetCommand(
+    assetId: String,
     atomId: String,
     title: String,
     override val stores: DataStores,
@@ -55,7 +56,7 @@ case class CreateAtomFromIconikAssetCommand(
     }
 
   private def create(): MediaAtom = {
-    log.info(s"Request to create new atom $atomId [$title] from Iconik")
+    log.info(s"Request to create new atom $atomId [$title] from Iconik asset $assetId")
 
     val createdChangeRecord = Some(ChangeRecord.now(user).asThrift)
 
