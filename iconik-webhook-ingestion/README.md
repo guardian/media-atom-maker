@@ -19,8 +19,9 @@ HMAC secret from Secrets Manager at
 `media-service/<STAGE>/media-atom-maker/hmac-secret`.
 
 The atom endpoint creates or finds an atom for the asset. The file endpoint
-starts a self-hosted upload of a closed source file; if none is available, the
-request is retried. Metadata updates are logged and acknowledged without
+looks up the existing atom and starts a self-hosted upload of a closed source
+file. It returns 404 if the mapping or atom is missing; if no closed file is
+available, the request is retried. Metadata updates are logged and acknowledged without
 syncing, and will not be replayed. Deploy the MAM handlers before routing
 webhooks to them; otherwise messages will be retried and eventually move to the
 dead-letter queue.
@@ -38,7 +39,8 @@ failures, retried by SQS, and eventually sent to the dead-letter queue.
 If secrets cannot be read, the whole batch is retried. SQS delivery is
 at least once, so MAM must tolerate duplicate webhooks. Discarded messages
 with valid JSON are logged with their payloads. Publish endpoints are called in
-order; if either fails, the whole message is retried and an earlier successful
+order: the file endpoint is called only after the atom endpoint returns a 2xx
+response. If either fails, the whole message is retried and an earlier successful
 endpoint may be called again.
 
 To check and build it:
