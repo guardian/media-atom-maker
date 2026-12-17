@@ -109,7 +109,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
 
     val controller = new IconikController(
       ConfigFactory.parseString(
-        s"iconik.socials.ingeration.enabled = $enabled"
+        s"iconik.socials.intergration.enabled = $enabled"
       ),
       mock[AWSConfig],
       auth,
