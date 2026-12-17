@@ -154,6 +154,7 @@ class IconikApiClient(
           .url(
             s"$baseUrl/API/metadata/v1/assets/$encodedAssetId/views/$atomUrlMetadataViewId/"
           )
+          .addQueryStringParameters("ignore_unchanged" -> "true")
           .addHttpHeaders(
             "App-ID" -> credentials.appId,
             "Auth-Token" -> credentials.token,

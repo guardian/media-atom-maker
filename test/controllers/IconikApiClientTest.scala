@@ -189,9 +189,11 @@ class IconikApiClientTest extends AnyFlatSpec with Matchers {
 
     when(
       wsClient.url(
-        "https://app.iconik.io/API/metadata/v1/assets/asset-1/views/463ad25e-cadb-11f1-827b-468ae737abf3/"
+        "https://app.iconik.io/API/metadata/v1/assets/asset-1/views/77db75ac-d2ba-11f1-95c1-aa6731a83c5b/"
       )
     ).thenReturn(request)
+    when(request.addQueryStringParameters("ignore_unchanged" -> "true"))
+      .thenReturn(request)
     when(
       request.addHttpHeaders(
         "App-ID" -> credentials.appId,
@@ -235,9 +237,11 @@ class IconikApiClientTest extends AnyFlatSpec with Matchers {
 
     when(
       wsClient.url(
-        "https://app.iconik.io/API/metadata/v1/assets/asset-1/views/463ad25e-cadb-11f1-827b-468ae737abf3/"
+        "https://app.iconik.io/API/metadata/v1/assets/asset-1/views/77db75ac-d2ba-11f1-95c1-aa6731a83c5b/"
       )
     ).thenReturn(request)
+    when(request.addQueryStringParameters("ignore_unchanged" -> "true"))
+      .thenReturn(request)
     when(
       request.addHttpHeaders(
         "App-ID" -> credentials.appId,
