@@ -577,7 +577,8 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
         .title shouldBe asset.title
       event.getValue.atom shouldBe saved.getValue
 
-      when(app.preview.getAtom(mapping.atomId)).thenReturn(Right(saved.getValue))
+      when(app.preview.getAtom(mapping.atomId))
+        .thenReturn(Right(saved.getValue))
       val repeated = route(app.application, webhook).get
       status(repeated) shouldBe OK
       contentAsJson(repeated) shouldBe contentAsJson(result)
