@@ -324,9 +324,16 @@ class IconikController(
       case Right(Some(mapping)) =>
         previewDataStore.getAtom(mapping.atomId) match {
           case Right(atom) =>
-            f(MediaAtom.fromThrift(atom, MediaAtomPublishSettings(mapping.atomId)))
+            f(
+              MediaAtom.fromThrift(
+                atom,
+                MediaAtomPublishSettings(mapping.atomId)
+              )
+            )
           case Left(IDNotFound) =>
-            log.warn(s"Atom ${mapping.atomId} for Iconik asset $assetId not found")
+            log.warn(
+              s"Atom ${mapping.atomId} for Iconik asset $assetId not found"
+            )
             Future.successful(NotFound(errorJson("Asset atom not found")))
           case Left(error) =>
             log.error(
