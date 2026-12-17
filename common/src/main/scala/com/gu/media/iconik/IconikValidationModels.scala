@@ -182,6 +182,37 @@ case class DynamoFailure(
     cause: Option[Throwable] = None
 ) extends IconikValidationError
 
+case class IconikPublication(
+    id: String,
+    destinationType: String,
+    destinationName: String,
+    publishedAt: String,
+    status: String,
+    title: Option[String]
+)
+
+object IconikPublication {
+  implicit val reads: Reads[IconikPublication] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      destinationType <- (json \ "destination_type").validate[String]
+      destinationName <- (json \ "destination_name").validate[String]
+      publishedAt <- (json \ "date_published_at").validate[String]
+      status <- (json \ "publication_status").validate[String]
+      title <- (json \ "title").validateOpt[String]
+    } yield IconikPublication(
+      id,
+      destinationType,
+      destinationName,
+      publishedAt,
+      status,
+      title
+    )
+  }
+
+  implicit val writes: OWrites[IconikPublication] = Json.writes
+}
+
 case class IconikRequestFailure(
     message: String,
     cause: Option[Throwable] = None

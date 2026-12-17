@@ -56,6 +56,16 @@ class IconikAssetAtomStore(aws: DynamoAccess, tableName: String) {
     }
   }
 
+  def getByAtomId(
+      atomId: String
+  ): Either[DynamoReadError, Option[IconikAssetAtom]] = {
+    val results = aws.scanamo.exec(table.filter("atomId" === atomId).scan())
+    results.collectFirst { case Left(error) => error } match {
+      case Some(error) => Left(error)
+      case None        => Right(results.collectFirst { case Right(m) => m })
+    }
+  }
+
   private def getExisting(
       assetId: String,
       claim: IconikAssetAtom

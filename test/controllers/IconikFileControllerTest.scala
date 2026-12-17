@@ -9,6 +9,7 @@ import com.gu.media.iconik.{
   IconikAssetClient,
   IconikCredentials,
   IconikFile,
+  IconikPublicationClient,
   IconikSyncService
 }
 import com.gu.media.model.MediaAtom
@@ -116,6 +117,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
       stores,
       mock[IconikSyncService[DynamoReadError]],
       assetClient,
+      mock[IconikPublicationClient],
       credentials,
       uploader,
       components
