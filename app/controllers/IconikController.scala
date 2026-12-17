@@ -8,7 +8,6 @@ import com.gu.media.iconik.{
   IconikAssetClient,
   IconikCredentials,
   IconikFile,
-  IconikFileClient,
   IconikMetadataSync,
   IconikPublication,
   IconikPublicationClient,
@@ -53,7 +52,6 @@ class IconikController(
     val syncService: IconikSyncService[DynamoReadError],
     iconikAssetClient: IconikAssetClient,
     iconikPublicationClient: IconikPublicationClient,
-    iconikFileClient: IconikFileClient,
     iconikCredentials: IconikCredentials,
     uploader: IconikFileUploader,
     val controllerComponents: ControllerComponents
@@ -207,26 +205,6 @@ class IconikController(
       }
     }
 
-  /** Copies the Iconik asset's original file into a new self-hosted upload on
-    * the asset's atom, creating the atom if the create webhook hasn't arrived
-    * yet. Each file is only uploaded once. The copy continues in the background
-    * after the response.
-    */
-  def uploadAsset(assetId: String): Action[AnyContent] =
-    APIHMACAuthAction.async { implicit req =>
-      webhookSwitch {
-        withAsset(assetId) { asset =>
-          withSourceFile(asset, webhookFileId(req.body)) { file =>
-            withAtom(asset, req.user) { (mapping, atom) =>
-              // Linking is best effort for this legacy upload endpoint.
-              linkAtomInIconik(asset, mapping.atomId)
-              uploadFile(atom, assetId, file, req.user.email)
-            }
-          }
-        }
-      }
-    }
-
   private def uploadFile(
       atom: MediaAtom,
       assetId: String,
@@ -323,56 +301,6 @@ class IconikController(
         )
 
       case Right(Some(asset)) => f(asset)
-    }
-
-  // The file webhook's payload is the file, so `data.id` is the file ID
-  private def webhookFileId(body: AnyContent): Option[String] =
-    body.asJson.flatMap(json => (json \ "data" \ "id").asOpt[String])
-
-  /** Finds the closed file to upload. The file from the webhook is looked up in
-    * the Files API, because the asset's list of files can lag behind and still
-    * show it as open. If it isn't closed yet, 503 makes SQS retry.
-    */
-  private def withSourceFile(asset: IconikAsset, fileId: Option[String])(
-      f: IconikFile => Future[Result]
-  ): Future[Result] =
-    fileId match {
-      case None =>
-        IconikFile.selectSourceFile(asset.files) match {
-          case Some(file) => f(file)
-          case None       =>
-            // Not an error: the file webhook may be for a proxy or an unfinished file
-            log.info(s"Iconik asset ${asset.id} has no closed file to upload")
-            Future.successful(
-              Ok(Json.obj("status" -> "no closed file to upload"))
-            )
-        }
-
-      case Some(id) =>
-        iconikFileClient.getFile(asset.id, id, iconikCredentials).flatMap {
-          case Left(failure) =>
-            val message = s"failed to get iconik file $id of asset ${asset.id}"
-            failure.cause.fold(log.error(s"$message: ${failure.message}"))(
-              log.error(message, _)
-            )
-            Future.successful(
-              BadGateway(errorJson("Failed to fetch file from Iconik"))
-            )
-
-          case Right(None) =>
-            log.warn(s"Iconik file $id of asset ${asset.id} was not found")
-            Future.successful(Ok(Json.obj("status" -> "file not found")))
-
-          case Right(Some(file)) if file.status.contains("CLOSED") => f(file)
-
-          case Right(Some(file)) =>
-            log.info(
-              s"Iconik file $id of asset ${asset.id} is ${file.status.getOrElse("unknown")}, retrying later"
-            )
-            Future.successful(
-              ServiceUnavailable(errorJson("File is not closed yet"))
-            )
-        }
     }
 
   // Finds or claims the atom ID for the asset and makes sure the atom exists
