@@ -18,15 +18,18 @@ HMAC secret from Secrets Manager at
 `media-service/<STAGE>/media-atom-maker/hostname` and
 `media-service/<STAGE>/media-atom-maker/hmac-secret`.
 
-The atom, file and metadata endpoints currently only log and acknowledge valid
-JSON; they do not create or update atoms or upload files. Deploy the MAM
-handlers before routing webhooks to them; otherwise messages will be retried
-and eventually move to the dead-letter queue.
+The atom endpoint creates or finds an atom for the asset. The file and metadata
+endpoints only log and acknowledge valid JSON; they do not upload files or sync
+metadata, and those events will not be replayed. Deploy the MAM handlers before
+routing webhooks to them; otherwise messages will be retried and eventually move
+to the dead-letter queue.
 
 The `iconik.socials.ingeration.enabled` MAM configuration defaults to `false` and is
-reserved for the new mutating webhook handlers. It does not change the
-existing log-only endpoints. Enable it in the stage's configuration only
-after deploying the complete integration.
+used by the asset-to-atom handler; the file and metadata placeholders remain
+log-only. While the switch is disabled, publish requests are retried and
+eventually move to the dead-letter queue. Enable it only after
+provisioning the stage's Iconik asset-to-atom DynamoDB table and confirming the
+current functionality is suitable for the stage.
 
 Successful requests are acknowledged. Invalid JSON is logged and discarded.
 Other HTTP errors and network failures are reported as individual batch
