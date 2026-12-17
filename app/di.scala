@@ -275,6 +275,7 @@ class MediaAtomMaker(context: Context)
     stores,
     iconikSyncService,
     iconikApiClient,
+    iconikApiClient,
     iconikCredentials,
     iconikFileUploader,
     controllerComponents
