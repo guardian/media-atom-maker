@@ -228,30 +228,6 @@ class IconikController(
       }
     }
 
-  /** Copies the Iconik asset's original file into a new self-hosted upload on
-    * the asset's atom, creating the atom if the create webhook hasn't arrived
-    * yet. Each file is only uploaded once. The copy continues in the background
-    * after the response.
-    */
-  def uploadAsset(assetId: String): Action[AnyContent] =
-    APIHMACAuthAction.async { implicit req =>
-      webhookSwitch {
-        withAsset(assetId) { asset =>
-          IconikFile.selectSourceFile(asset.files) match {
-            case None =>
-              log.info(s"Iconik asset $assetId has no closed file to upload")
-              Future.successful(
-                Ok(Json.obj("status" -> "no closed file to upload"))
-              )
-            case Some(file) =>
-              withAtom(asset, req.user) { (_, atom) =>
-                uploadFile(atom, assetId, file, req.user.email)
-              }
-          }
-        }
-      }
-    }
-
   private def uploadFile(
       atom: MediaAtom,
       assetId: String,

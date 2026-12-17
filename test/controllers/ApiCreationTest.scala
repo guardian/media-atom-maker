@@ -780,32 +780,21 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       )
   }
 
-  private val uploadPath = "/api/iconik/assets/asset-123/upload"
   private val closedFile =
     IconikFile("file-1", "clip.mp4", 1024L, None, Some("CLOSED"))
   private val uploadAsset =
     IconikAsset("asset-123", "Iconik video", List(closedFile))
 
-  private def uploadRequest =
-    FakeRequest(POST, uploadPath)
+  private def publicationsRequest =
+    FakeRequest(POST, s"/api/iconik/assets/${uploadAsset.id}/publications")
       .withBody[JsValue](
         Json.obj("data" -> Json.obj("asset_id" -> "asset-123"))
       )
-      .withHeaders(hmacHeaders(path = uploadPath): _*)
-
-  it should "not upload when webhook processing is disabled" in {
-    val app = new TestComponents(hmacInstant, iconikWebhookEnabled = false)
-    running(app.application) {
-      status(
-        route(app.application, uploadRequest).get
-      ) shouldBe SERVICE_UNAVAILABLE
-      verifyZeroInteractions(
-        app.iconikAssetClient,
-        app.iconikAssetAtomStore,
-        app.iconikFileUploader
+      .withHeaders(
+        hmacHeaders(
+          path = s"/api/iconik/assets/${uploadAsset.id}/publications"
+        ): _*
       )
-    }
-  }
 
   private def givenMappedAsset(app: TestComponents): IconikAssetAtom = {
     val mapping = IconikAssetAtom(
@@ -871,49 +860,7 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     verifyZeroInteractions(app.iconikFileUploader)
   }
 
-  "POST /api/iconik/assets/:id/upload" should "create the atom and start an upload of the closed file" in withApp {
-    app =>
-      val mapping = givenMappedAsset(app)
-      when(
-        app.iconikAssetAtomStore.claimFileUpload(uploadAsset.id, closedFile.id)
-      ).thenReturn(Right(true))
-      when(startUpload(app)).thenReturn(
-        Future.successful(
-          Right(StartedIconikUpload("upload-1", 1L, "clip.mp4", 1024L))
-        )
-      )
-      when(
-        app.iconikAssetAtomStore
-          .recordUploadId(uploadAsset.id, closedFile.id, "upload-1")
-      ).thenReturn(Right(()))
-
-      val result = route(app.application, uploadRequest).get
-      status(result) shouldBe ACCEPTED
-      contentAsJson(result) shouldBe Json.obj(
-        "atomId" -> mapping.atomId,
-        "uploadId" -> "upload-1",
-        "version" -> 1L,
-        "filename" -> "clip.mp4",
-        "size" -> 1024L
-      )
-      verify(app.preview).createAtom(any[Atom])
-      verify(app.iconikAssetAtomStore)
-        .recordUploadId(uploadAsset.id, closedFile.id, "upload-1")
-      app.assertNoExternalEffects()
-  }
-
-  it should "not upload a file that was already uploaded" in withApp { app =>
-    givenMappedAsset(app)
-    when(
-      app.iconikAssetAtomStore.claimFileUpload(uploadAsset.id, closedFile.id)
-    ).thenReturn(Right(false))
-
-    val result = route(app.application, uploadRequest).get
-    status(result) shouldBe OK
-    verifyZeroInteractions(app.iconikFileUploader)
-  }
-
-  it should "release the claim when the upload fails to start" in withApp {
+  "POST /api/iconik/assets/:id/publications" should "release the claim when the upload fails to start" in withApp {
     app =>
       givenMappedAsset(app)
       when(
@@ -926,7 +873,7 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
           .releaseFileUpload(uploadAsset.id, closedFile.id)
       ).thenReturn(Right(()))
 
-      val result = route(app.application, uploadRequest).get
+      val result = route(app.application, publicationsRequest).get
       status(result) shouldBe BAD_GATEWAY
       verify(app.iconikAssetAtomStore)
         .releaseFileUpload(uploadAsset.id, closedFile.id)
@@ -936,18 +883,26 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
 
   it should "ignore assets without a closed file" in withApp { app =>
     val openFile = closedFile.copy(status = Some("OPEN"))
+    val mapping = IconikAssetAtom(
+      uploadAsset.id,
+      UUID.randomUUID().toString,
+      hmacInstant.toString
+    )
     when(app.iconikAssetClient.getAsset(uploadAsset.id, app.iconikCredentials))
       .thenReturn(
         Future.successful(Right(Some(uploadAsset.copy(files = List(openFile)))))
       )
+    when(
+      app.iconikAssetAtomStore.getOrClaim(eqTo(uploadAsset.id), any[String])
+    ).thenReturn(Right(mapping))
+    when(app.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
 
-    val result = route(app.application, uploadRequest).get
-    status(result) shouldBe OK
-    verifyZeroInteractions(
-      app.iconikAssetAtomStore,
-      app.iconikFileUploader,
-      app.preview
-    )
+    val result = route(app.application, publicationsRequest).get
+    status(result) shouldBe SERVICE_UNAVAILABLE
+    verify(app.preview).createAtom(any[Atom])
+    verify(app.iconikAssetAtomStore, never)
+      .claimFileUpload(uploadAsset.id, closedFile.id)
+    verifyZeroInteractions(app.iconikFileUploader)
   }
 
   it should "return 502 when Iconik can't be reached" in withApp { app =>
@@ -956,7 +911,7 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
         Future.successful(Left(IconikRequestFailure("boom", None)))
       )
 
-    status(route(app.application, uploadRequest).get) shouldBe BAD_GATEWAY
+    status(route(app.application, publicationsRequest).get) shouldBe BAD_GATEWAY
     verifyZeroInteractions(app.iconikAssetAtomStore, app.iconikFileUploader)
   }
 }
