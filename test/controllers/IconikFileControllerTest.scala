@@ -1,6 +1,6 @@
 package controllers
 
-import com.gu.atom.data.{IDNotFound, PreviewDynamoDataStoreV2}
+import com.gu.atom.data.{IDConflictError, IDNotFound, PreviewDynamoDataStoreV2}
 import com.gu.media.{MediaAtomMakerPermissionsProvider, TestHelpers}
 import com.gu.media.iconik.{
   IconikAsset,
@@ -29,7 +29,7 @@ import org.mockito.MockitoSugar.{
   verifyZeroInteractions,
   when
 }
-import org.scanamo.DynamoReadError
+import org.scanamo.{DynamoReadError, MissingProperty}
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import play.api.Configuration
@@ -213,6 +213,26 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
     when(f.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
 
     status(f.call) shouldBe NOT_FOUND
+    verify(f.mappings, never).getOrClaim(any[String], any[String])
+    verify(f.preview, never).createAtom(any())
+    verifyZeroInteractions(f.uploader)
+  }
+
+  it should "return unavailable if the asset-to-atom mapping cannot be read" in {
+    val f = new Fixture()
+    when(f.mappings.getByAssetId(asset.id)).thenReturn(Left(MissingProperty))
+
+    status(f.call) shouldBe SERVICE_UNAVAILABLE
+    verify(f.mappings, never).getOrClaim(any[String], any[String])
+    verify(f.preview, never).getAtom(any[String])
+    verifyZeroInteractions(f.uploader)
+  }
+
+  it should "return unavailable if the atom lookup fails" in {
+    val f = new Fixture()
+    when(f.preview.getAtom(mapping.atomId)).thenReturn(Left(IDConflictError))
+
+    status(f.call) shouldBe SERVICE_UNAVAILABLE
     verify(f.mappings, never).getOrClaim(any[String], any[String])
     verify(f.preview, never).createAtom(any())
     verifyZeroInteractions(f.uploader)
