@@ -1,5 +1,5 @@
 export type WebhookRoute =
-  | { kind: 'forward'; path: string }
+  | { kind: 'forward'; paths: string[] }
   | { kind: 'discard'; reason: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -20,7 +20,10 @@ function validAssetId(data: Record<string, unknown> | undefined) {
 
 // Publish and metadata webhooks may only identify the asset by the top-level
 // object_id
-function assetOrObjectRoute(payload: unknown, endpoint: string): WebhookRoute {
+function assetOrObjectRoute(
+  payload: unknown,
+  endpoints: string[]
+): WebhookRoute {
   const assetId =
     validAssetId(payloadData(payload)) ??
     (isRecord(payload) ? validId(payload.object_id) : undefined);
@@ -30,17 +33,19 @@ function assetOrObjectRoute(payload: unknown, endpoint: string): WebhookRoute {
       reason: 'missing or invalid data.asset_id or object_id'
     };
   }
-  return { kind: 'forward', path: `/api/iconik/assets/${assetId}/${endpoint}` };
+  return {
+    kind: 'forward',
+    paths: endpoints.map(
+      endpoint => `/api/iconik/assets/${assetId}/${endpoint}`
+    )
+  };
 }
 
-// Messages without a webhookType predate routing and came from the test webhook
 export function routeWebhook(
   webhookType: string | undefined,
   payload: unknown
 ): WebhookRoute {
-  switch (webhookType ?? 'test') {
-    case 'test':
-      return { kind: 'forward', path: '/api/iconik/webhook' };
+  switch (webhookType) {
     case 'asset/create':
     case 'file/update':
       return {
@@ -48,9 +53,9 @@ export function routeWebhook(
         reason: `${webhookType} forwarding is disabled`
       };
     case 'asset/publish':
-      return assetOrObjectRoute(payload, 'publications');
+      return assetOrObjectRoute(payload, ['atom', 'file']);
     case 'asset/update':
-      return assetOrObjectRoute(payload, 'metadata');
+      return assetOrObjectRoute(payload, ['metadata']);
     default:
       return { kind: 'discard', reason: 'unknown webhookType' };
   }

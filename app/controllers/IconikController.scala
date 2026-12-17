@@ -169,17 +169,7 @@ class IconikController(
       }
   }
 
-  def receiveWebhook(): Action[AnyContent] = APIHMACAuthAction { request =>
-    request.body.asJson match {
-      case Some(event) =>
-        log.info(s"Received Iconik webhook: ${Json.stringify(event)}")
-        Ok
-      case None =>
-        BadRequest("Unable to parse body as JSON")
-    }
-  }
-
-  def receivePublished(assetId: String): Action[AnyContent] =
+  def createOrUpdateFile(assetId: String): Action[AnyContent] =
     APIHMACAuthAction.async { implicit req =>
       webhookSwitch {
         withAsset(assetId) { asset =>
@@ -198,19 +188,7 @@ class IconikController(
       }
     }
 
-  def receiveMetadataUpdated(assetId: String): Action[AnyContent] =
-    APIHMACAuthAction.async {
-      webhookSwitch {
-        log.info(
-          s"Ignoring Iconik metadata update for asset $assetId: metadata sync is not available yet"
-        )
-        Future.successful(
-          Ok(Json.obj("status" -> "metadata sync not available"))
-        )
-      }
-    }
-
-  def receiveAssetCreated(assetId: String): Action[AnyContent] =
+  def createOrUpdateAtom(assetId: String): Action[AnyContent] =
     APIHMACAuthAction.async { implicit req =>
       webhookSwitch {
         withAsset(assetId) { asset =>
@@ -357,6 +335,25 @@ class IconikController(
     }
 
   private def errorJson(message: String) = Json.obj("error" -> message)
+
+  def updateAtomMetadata(assetId: String): Action[AnyContent] =
+    receiveAssetWebhook(assetId, "metadata update")
+
+  private def receiveAssetWebhook(
+      assetId: String,
+      eventType: String
+  ): Action[AnyContent] =
+    APIHMACAuthAction { request =>
+      request.body.asJson match {
+        case Some(event) =>
+          log.info(
+            s"Received Iconik $eventType webhook for asset $assetId: ${Json.stringify(event)}"
+          )
+          Ok
+        case None =>
+          BadRequest("Unable to parse body as JSON")
+      }
+    }
 
   def syncCollection(id: String, dryRun: Boolean): Action[AnyContent] =
     APIHMACAuthAction.async {

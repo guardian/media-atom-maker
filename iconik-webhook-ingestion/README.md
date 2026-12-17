@@ -6,27 +6,29 @@ attribute, which the Lambda uses to pick the MAM endpoint:
 
 | API Gateway path      | `webhookType`   | MAM endpoint                                      |
 | --------------------- | --------------- | ------------------------------------------------- |
-| `POST /asset/publish` | `asset/publish` | `POST /api/iconik/assets/<asset ID>/publications` |
-| `POST /asset/update`  | `asset/update`  | `POST /api/iconik/assets/<asset ID>/metadata`     |
+| `POST /asset/publish` | `asset/publish` | `PUT /api/iconik/assets/<asset ID>/atom`, then `PUT /api/iconik/assets/<asset ID>/file` |
+| `POST /asset/update`  | `asset/update`  | `PUT /api/iconik/assets/<asset ID>/metadata`     |
 
-For messages already in SQS, missing or `test` attributes still route to the
-MAM test endpoint. Unknown types, legacy create and file events, and publish or
-metadata events without a valid asset ID are logged and discarded.
+Messages with missing or `test` attributes, unknown types, legacy create and
+file events, and publish or metadata events without a valid asset ID are logged
+and discarded.
 
 It reads the hostname and
 HMAC secret from Secrets Manager at
 `media-service/<STAGE>/media-atom-maker/hostname` and
 `media-service/<STAGE>/media-atom-maker/hmac-secret`.
 
-The publish endpoint creates or finds an atom and starts an upload of a closed
-source file. If no closed file is available, the request is retried. It does
-not yet record publications. Metadata updates are logged and acknowledged
-without syncing, and will not be replayed.
+The atom endpoint creates or finds an atom for the asset. The file endpoint
+starts a self-hosted upload of a closed source file; if none is available, the
+request is retried. Metadata updates are logged and acknowledged without
+syncing, and will not be replayed. Deploy the MAM handlers before routing
+webhooks to them; otherwise messages will be retried and eventually move to the
+dead-letter queue.
 
 The `iconik.webhook.enabled` MAM configuration defaults to `false` and is
-used by the asset-to-atom and webhook handlers. The test webhook remains
-log-only. While the switch is disabled, publish and metadata requests are
-retried and eventually move to the dead-letter queue. Enable it only after
+used by the atom and file handlers; the metadata placeholder remains log-only.
+While the switch is disabled, publish requests are retried and
+eventually move to the dead-letter queue. Enable it only after
 provisioning the stage's Iconik asset-to-atom DynamoDB table and confirming the
 current functionality is suitable for the stage.
 
@@ -35,7 +37,9 @@ Other HTTP errors and network failures are reported as individual batch
 failures, retried by SQS, and eventually sent to the dead-letter queue.
 If secrets cannot be read, the whole batch is retried. SQS delivery is
 at least once, so MAM must tolerate duplicate webhooks. Discarded messages
-with valid JSON are logged with their payloads.
+with valid JSON are logged with their payloads. Publish endpoints are called in
+order; if either fails, the whole message is retried and an earlier successful
+endpoint may be called again.
 
 To check and build it:
 
