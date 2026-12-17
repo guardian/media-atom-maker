@@ -116,41 +116,47 @@ class UploadController(
 
   def create: Action[AnyContent] = APIAuthAction { implicit raw =>
     parse(raw) { req: UploadRequest =>
-      log.info(
-        s"Request for upload under atom ${req.atomId}. filename=${req.filename}. size=${req.size}, selfHosted=${req.selfHost}"
-      )
-      telemetry.sendTelemetryEvent(
-        "VIDEO_CREATED",
-        Map(
-          "atomId" -> TagString(req.atomId),
-          "videoSize" -> TagLong(req.size),
-          "uploadedBy" -> TagString("MAM")
+      if (req.size <= 0 || req.size > Upload.MaxUploadSizeBytes) {
+        BadRequest(
+          s"Upload size must be between 1 and ${Upload.MaxUploadSizeBytes} bytes"
         )
-      )
-      val thriftAtom = getPreviewAtom(req.atomId)
-      val atom =
-        MediaAtom.fromThrift(thriftAtom, MediaAtomPublishSettings(req.atomId))
+      } else {
+        log.info(
+          s"Request for upload under atom ${req.atomId}. filename=${req.filename}. size=${req.size}, selfHosted=${req.selfHost}"
+        )
+        telemetry.sendTelemetryEvent(
+          "VIDEO_CREATED",
+          Map(
+            "atomId" -> TagString(req.atomId),
+            "videoSize" -> TagLong(req.size),
+            "uploadedBy" -> TagString("MAM")
+          )
+        )
+        val thriftAtom = getPreviewAtom(req.atomId)
+        val atom =
+          MediaAtom.fromThrift(thriftAtom, MediaAtomPublishSettings(req.atomId))
 
-      val userEmail = raw.user.email
+        val userEmail = raw.user.email
 
-      val assetVersion = assetVersionManager.claimThisOrNextAvailableVersion(
-        atomId = atom.id,
-        version = MediaAtomHelpers.getNextAssetVersion(thriftAtom.tdata),
-        userEmail = userEmail,
-        originalFilename = Some(req.filename)
-      ) match {
-        case Right(claimedVersion) => claimedVersion
-        case Left(error) =>
-          log.error(error.message)
-          AssetVersionClaimFailed(error.message)
+        val assetVersion = assetVersionManager.claimThisOrNextAvailableVersion(
+          atomId = atom.id,
+          version = MediaAtomHelpers.getNextAssetVersion(thriftAtom.tdata),
+          userEmail = userEmail,
+          originalFilename = Some(req.filename)
+        ) match {
+          case Right(claimedVersion) => claimedVersion
+          case Left(error) =>
+            log.error(error.message)
+            AssetVersionClaimFailed(error.message)
+        }
+
+        val upload = start(atom, userEmail, req, assetVersion)
+
+        log.info(
+          s"Upload created under atom ${req.atomId}. upload=${upload.id}. parts=${upload.parts.size}, selfHosted=${upload.metadata.selfHost}"
+        )
+        Ok(Json.toJson(upload))
       }
-
-      val upload = start(atom, userEmail, req, assetVersion)
-
-      log.info(
-        s"Upload created under atom ${req.atomId}. upload=${upload.id}. parts=${upload.parts.size}, selfHosted=${upload.metadata.selfHost}"
-      )
-      Ok(Json.toJson(upload))
     }
   }
 
