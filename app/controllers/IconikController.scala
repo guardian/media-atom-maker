@@ -64,7 +64,8 @@ class IconikController(
   private implicit val executionContext: ExecutionContext =
     controllerComponents.executionContext
 
-  private val webhookSwitch = new IconikSocialsIntegrationFeatureSwitch(config)
+  private val socialsIntegrationFeatureSwitch =
+    new IconikSocialsIntegrationFeatureSwitch(config)
 
   def getWorkingGroup(groupId: String): Action[AnyContent] = APIAuthAction {
     stores.iconikDataStore.getWorkingGroup(groupId) match {
@@ -175,7 +176,7 @@ class IconikController(
 
   def createOrUpdateFile(assetId: String): Action[AnyContent] =
     APIHMACAuthAction.async { implicit req =>
-      webhookSwitch {
+      socialsIntegrationFeatureSwitch {
         withAsset(assetId) { asset =>
           withAtom(asset, req.user) { (_, atom) =>
             IconikFile.selectSourceFile(asset.files) match {
@@ -194,7 +195,7 @@ class IconikController(
 
   def createOrUpdateAtom(assetId: String): Action[AnyContent] =
     APIHMACAuthAction.async { implicit req =>
-      webhookSwitch {
+      socialsIntegrationFeatureSwitch {
         withAsset(assetId) { asset =>
           withAtom(asset, req.user) { (mapping, _) =>
             Future.successful(
@@ -326,6 +327,7 @@ class IconikController(
           try {
             Right(
               CreateAtomFromIconikAssetCommand(
+                asset.id,
                 mapping.atomId,
                 asset.title,
                 stores,
