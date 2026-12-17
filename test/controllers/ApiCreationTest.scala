@@ -535,79 +535,13 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       app.assertRejected(app.browserRequest(user = user), FORBIDDEN)
   }
 
-  "POST /api/iconik/webhook" should "accept and log JSON with a valid HMAC" in withApp {
-    app =>
-      val logger = app.iconik.log.asInstanceOf[Logger]
-      val appender = new ListAppender[ILoggingEvent]()
-      appender.start()
-      logger.addAppender(appender)
-      try {
-        val event = Json.obj(
-          "type" -> "collection.updated",
-          "id" -> "collection-123",
-          "details" -> Json.obj("name" -> "Test collection")
-        )
-        val webhook = FakeRequest(POST, "/api/iconik/webhook")
-          .withBody[JsValue](event)
-          .withHeaders(hmacHeaders(path = "/api/iconik/webhook"): _*)
-
-        status(route(app.application, webhook).get) shouldBe OK
-        appender.list.asScala.map(_.getFormattedMessage) should contain(
-          s"Received Iconik webhook: ${Json.stringify(event)}"
-        )
-        verifyZeroInteractions(app.preview, app.previewPublisher)
-      } finally {
-        logger.detachAppender(appender)
-        appender.stop()
-      }
+  "POST /api/iconik/webhook" should "no longer be routed" in withApp { app =>
+    status(
+      route(app.application, FakeRequest(POST, "/api/iconik/webhook")).get
+    ) shouldBe NOT_FOUND
   }
 
-  it should "reject an invalid signature or missing credentials" in withApp {
-    app =>
-      val webhook = FakeRequest(POST, "/api/iconik/webhook")
-        .withBody[JsValue](Json.obj("type" -> "test"))
-      status(route(app.application, webhook).get) shouldBe UNAUTHORIZED
-      status(
-        route(
-          app.application,
-          webhook.withHeaders(
-            hmacHeaders("wrong-secret", path = "/api/iconik/webhook"): _*
-          )
-        ).get
-      ) shouldBe UNAUTHORIZED
-  }
-
-  it should "reject a non-JSON body after valid authentication" in withApp {
-    app =>
-      val webhook = FakeRequest(POST, "/api/iconik/webhook")
-        .withTextBody("not json")
-        .withHeaders(hmacHeaders(path = "/api/iconik/webhook"): _*)
-
-      status(route(app.application, webhook).get) shouldBe BAD_REQUEST
-  }
-
-  it should "reject malformed JSON sent with the JSON content type" in withApp {
-    app =>
-      val webhook = FakeRequest(POST, "/api/iconik/webhook")
-        .withTextBody("{broken")
-        .withHeaders(
-          hmacHeaders(path = "/api/iconik/webhook"): _*
-        )
-        .withHeaders(CONTENT_TYPE -> "application/json")
-
-      status(route(app.application, webhook).get) shouldBe BAD_REQUEST
-  }
-
-  it should "accept valid JSON values without requiring an object" in withApp {
-    app =>
-      val webhook = FakeRequest(POST, "/api/iconik/webhook")
-        .withBody[JsValue](Json.parse("null"))
-        .withHeaders(hmacHeaders(path = "/api/iconik/webhook"): _*)
-
-      status(route(app.application, webhook).get) shouldBe OK
-  }
-
-  "POST /api/iconik/assets/:id/atom" should "create a mapped atom with a valid HMAC" in withApp {
+  "PUT /api/iconik/assets/:id/atom" should "create an atom once and reuse it on repeated requests" in withApp {
     app =>
       val asset = IconikAsset("asset-123", "Iconik video")
       val mapping = IconikAssetAtom(
@@ -621,7 +555,7 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
         .thenReturn(Right(mapping))
       when(app.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
       val path = "/api/iconik/assets/asset-123/atom"
-      val webhook = FakeRequest(POST, path)
+      val webhook = FakeRequest(PUT, path)
         .withBody[JsValue](
           Json.obj("data" -> Json.obj("asset_id" -> asset.id))
         )
@@ -642,87 +576,21 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
         .fromThrift(saved.getValue, MediaAtomPublishSettings(mapping.atomId))
         .title shouldBe asset.title
       event.getValue.atom shouldBe saved.getValue
+
+      when(app.preview.getAtom(mapping.atomId)).thenReturn(Right(saved.getValue))
+      val repeated = route(app.application, webhook).get
+      status(repeated) shouldBe OK
+      contentAsJson(repeated) shouldBe contentAsJson(result)
+      verify(app.preview).createAtom(any[Atom])
+      verify(app.previewPublisher).publishAtomEvent(any[ContentAtomEvent])
       app.assertNoExternalEffects()
   }
 
-  "POST /api/iconik/assets/:id/publications" should "create a mapped atom" in withApp {
-    app =>
-      val asset = IconikAsset("asset-123", "Iconik video")
-      val mapping = IconikAssetAtom(
-        asset.id,
-        UUID.randomUUID().toString,
-        hmacInstant.toString
-      )
-      when(app.iconikAssetClient.getAsset(asset.id, app.iconikCredentials))
-        .thenReturn(Future.successful(Right(Some(asset))))
-      when(app.iconikAssetAtomStore.getOrClaim(eqTo(asset.id), any[String]))
-        .thenReturn(Right(mapping))
-      when(app.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
-      val path = s"/api/iconik/assets/${asset.id}/publications"
-      val webhook = FakeRequest(POST, path)
-        .withBody[JsValue](Json.obj("object_id" -> asset.id))
-        .withHeaders(hmacHeaders(path = path): _*)
-
-      val result = route(app.application, webhook).get
-      status(result) shouldBe OK
-      (contentAsJson(result) \ "atomId").as[String] shouldBe mapping.atomId
-      verify(app.preview).createAtom(any[Atom])
-  }
-
-  "POST /api/iconik/assets/:id/metadata" should "log and acknowledge updates without syncing" in withApp {
-    app =>
-      val logger = app.iconik.log.asInstanceOf[Logger]
-      val appender = new ListAppender[ILoggingEvent]()
-      appender.start()
-      logger.addAppender(appender)
-      try {
-        val path = "/api/iconik/assets/asset-123/metadata"
-        val webhook = FakeRequest(POST, path)
-          .withBody[JsValue](Json.obj("object_id" -> "asset-123"))
-          .withHeaders(hmacHeaders(path = path): _*)
-        status(route(app.application, webhook).get) shouldBe OK
-        appender.list.asScala.map(_.getFormattedMessage) should contain(
-          "Ignoring Iconik metadata update for asset asset-123: metadata sync is not available yet"
-        )
-        verifyZeroInteractions(app.iconikAssetClient, app.iconikAssetAtomStore)
-      } finally {
-        logger.detachAppender(appender)
-        appender.stop()
-      }
-  }
-
-  it should "require authentication and respect the webhook switch" in {
-    val app = new TestComponents(hmacInstant, iconikWebhookEnabled = false)
-    running(app.application) {
-      val path = "/api/iconik/assets/asset-123/metadata"
-      val webhook = FakeRequest(POST, path).withBody[JsValue](Json.obj())
-      status(route(app.application, webhook).get) shouldBe UNAUTHORIZED
-      status(
-        route(
-          app.application,
-          webhook.withHeaders(hmacHeaders(path = path): _*)
-        ).get
-      ) shouldBe SERVICE_UNAVAILABLE
-    }
-  }
-
-  "POST /api/iconik/assets/:id/publications" should "respect the webhook switch" in {
-    val app = new TestComponents(hmacInstant, iconikWebhookEnabled = false)
-    running(app.application) {
-      val path = "/api/iconik/assets/asset-123/publications"
-      val webhook = FakeRequest(POST, path)
-        .withBody[JsValue](Json.obj())
-        .withHeaders(hmacHeaders(path = path): _*)
-      status(route(app.application, webhook).get) shouldBe SERVICE_UNAVAILABLE
-      verifyZeroInteractions(app.iconikAssetClient, app.iconikAssetAtomStore)
-    }
-  }
-
-  "POST /api/iconik/assets/:id/atom" should "not create an atom when webhook processing is disabled" in {
+  it should "not create an atom when webhook processing is disabled" in {
     val app = new TestComponents(hmacInstant, iconikWebhookEnabled = false)
     running(app.application) {
       val path = "/api/iconik/assets/asset-123/atom"
-      val webhook = FakeRequest(POST, path)
+      val webhook = FakeRequest(PUT, path)
         .withBody[JsValue](
           Json.obj("data" -> Json.obj("asset_id" -> "asset-123"))
         )
@@ -737,10 +605,17 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
     }
   }
 
-  it should "reject missing credentials" in withApp { app =>
-    val webhook = FakeRequest(POST, "/api/iconik/assets/asset-123/atom")
+  it should "reject missing or invalid credentials" in withApp { app =>
+    val path = "/api/iconik/assets/asset-123/atom"
+    val webhook = FakeRequest(PUT, path)
       .withBody[JsValue](Json.obj("data" -> Json.obj()))
     status(route(app.application, webhook).get) shouldBe UNAUTHORIZED
+    status(
+      route(
+        app.application,
+        webhook.withHeaders(hmacHeaders("wrong-secret", path = path): _*)
+      ).get
+    ) shouldBe UNAUTHORIZED
   }
 
   it should "look up the asset from the path without requiring a JSON body" in withApp {
@@ -748,7 +623,7 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
       when(app.iconikAssetClient.getAsset("asset-123", app.iconikCredentials))
         .thenReturn(Future.successful(Right(None)))
       val path = "/api/iconik/assets/asset-123/atom"
-      val webhook = FakeRequest(POST, path)
+      val webhook = FakeRequest(PUT, path)
         .withTextBody("not json")
         .withHeaders(hmacHeaders(path = path): _*)
 
@@ -760,5 +635,39 @@ class ApiCreationTest extends AnyFlatSpec with Matchers {
         app.preview,
         app.previewPublisher
       )
+  }
+
+  Seq("file" -> "file", "metadata" -> "metadata update").foreach {
+    case (endpoint, eventType) =>
+      s"PUT /api/iconik/assets/:id/$endpoint" should "authenticate and log JSON without side effects" in withApp {
+        app =>
+          val logger = app.iconik.log.asInstanceOf[Logger]
+          val appender = new ListAppender[ILoggingEvent]()
+          appender.start()
+          logger.addAppender(appender)
+          try {
+            val path = s"/api/iconik/assets/asset-123/$endpoint"
+            val event = Json.obj("object_id" -> "asset-123")
+            val webhook = FakeRequest(PUT, path).withBody[JsValue](event)
+            status(route(app.application, webhook).get) shouldBe UNAUTHORIZED
+            status(
+              route(
+                app.application,
+                webhook.withHeaders(hmacHeaders(path = path): _*)
+              ).get
+            ) shouldBe OK
+            appender.list.asScala.map(_.getFormattedMessage) should contain(
+              s"Received Iconik $eventType webhook for asset asset-123: ${Json.stringify(event)}"
+            )
+            verifyZeroInteractions(app.preview, app.previewPublisher)
+            val invalid = FakeRequest(PUT, path)
+              .withTextBody("not json")
+              .withHeaders(hmacHeaders(path = path): _*)
+            status(route(app.application, invalid).get) shouldBe BAD_REQUEST
+          } finally {
+            logger.detachAppender(appender)
+            appender.stop()
+          }
+      }
   }
 }

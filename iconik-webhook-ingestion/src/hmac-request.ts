@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 
-export function postWebhook(
+export function sendWebhook(
   url: string,
   body: string,
   secret: string
@@ -12,7 +12,7 @@ export function postWebhook(
     .digest('base64');
 
   return fetch(url, {
-    method: 'POST',
+    method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
       'X-Gu-Tools-HMAC-Date': date,
