@@ -1,5 +1,5 @@
 import type { SQSRecord } from 'aws-lambda';
-import { postWebhook } from './hmac-request';
+import { sendWebhook } from './hmac-request';
 import { routeWebhook } from './route-webhook';
 
 export async function processRecord(
@@ -32,16 +32,6 @@ export async function processRecord(
       JSON.stringify({
         message: `Discarding webhook: ${route.reason}`,
         sqsMessageId: record.messageId,
-        webhookType
-      })
-    );
-    return;
-  }
-  if (route.kind === 'log') {
-    console.log(
-      JSON.stringify({
-        message: route.message,
-        sqsMessageId: record.messageId,
         webhookType,
         payload
       })
@@ -49,20 +39,22 @@ export async function processRecord(
     return;
   }
 
-  const response = await postWebhook(
-    `${baseUrl}${route.path}`,
-    record.body,
-    secret
-  );
-  if (!response.ok) {
-    throw new Error(`MAM returned HTTP ${response.status}`);
+  for (const path of route.paths) {
+    const response = await sendWebhook(
+      `${baseUrl}${path}`,
+      record.body,
+      secret
+    );
+    if (!response.ok) {
+      throw new Error(`MAM returned HTTP ${response.status} for ${path}`);
+    }
+    console.log(
+      JSON.stringify({
+        message: 'Forwarded Iconik webhook',
+        sqsMessageId: record.messageId,
+        webhookType,
+        path
+      })
+    );
   }
-  console.log(
-    JSON.stringify({
-      message: 'Forwarded Iconik webhook',
-      sqsMessageId: record.messageId,
-      webhookType,
-      path: route.path
-    })
-  );
 }

@@ -1,4 +1,5 @@
-import type { SQSEvent, SQSRecord } from 'aws-lambda';
+import { createHmac } from 'node:crypto';
+import type { SQSRecord } from 'aws-lambda';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readSecretValue } from './secrets-manager';
 import { handler } from './index';
@@ -57,102 +58,153 @@ describe('handler', () => {
     vi.useRealTimers();
   });
 
-  it('posts the original JSON body with an HMAC signature', async () => {
-    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
-    const body = '{ "example": "webhook" }';
-    const event: SQSEvent = { Records: [record('first', body)] };
+  it('routes asset publish webhooks to atom and file with separately signed requests', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    const body = JSON.stringify({
+      event_type: 'assets',
+      object_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
+      operation: 'publish',
+      data: { asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4' }
+    });
 
-    await expect(handler(event)).resolves.toEqual({ batchItemFailures: [] });
+    await expect(
+      handler({ Records: [record('publish', body, 'asset/publish')] })
+    ).resolves.toEqual({ batchItemFailures: [] });
     expect(readSecretMock).toHaveBeenCalledWith(
       'media-service/CODE/media-atom-maker/hostname'
     );
     expect(readSecretMock).toHaveBeenCalledWith(
       'media-service/CODE/media-atom-maker/hmac-secret'
     );
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://mam.example/api/iconik/webhook',
-      expect.objectContaining({
-        method: 'POST',
-        body,
-        redirect: 'error',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Gu-Tools-HMAC-Date': 'Mon, 07 Dec 2026 15:00:00 GMT',
-          'X-Gu-Tools-HMAC-Token':
-            'HMAC Gyvj/4PRmI0NjAi+7n8hEO/qVO/+/cUd0z+TKYJ+XvE=',
-          'X-Gu-Tools-Service-Name': 'iconik-webhook-ingestion'
-        }
-      })
-    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [index, endpoint] of ['atom', 'file'].entries()) {
+      const path = `/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/${endpoint}`;
+      const token = createHmac('sha256', 'test-secret')
+        .update(`Mon, 07 Dec 2026 15:00:00 GMT\n${path}`)
+        .digest('base64');
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        index + 1,
+        `https://mam.example${path}`,
+        expect.objectContaining({
+          method: 'PUT',
+          body,
+          redirect: 'error',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Gu-Tools-HMAC-Date': 'Mon, 07 Dec 2026 15:00:00 GMT',
+            'X-Gu-Tools-HMAC-Token': `HMAC ${token}`,
+            'X-Gu-Tools-Service-Name': 'iconik-webhook-ingestion'
+          }
+        })
+      );
+    }
   });
 
-  it('routes test webhooks to the test endpoint', async () => {
-    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
-
-    await expect(
-      handler({ Records: [record('first', '{}', 'test')] })
-    ).resolves.toEqual({ batchItemFailures: [] });
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://mam.example/api/iconik/webhook',
-      expect.objectContaining({ body: '{}' })
-    );
-  });
-
-  it('routes asset create webhooks using data.asset_id', async () => {
+  it('routes publish webhooks without data.asset_id using object_id', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
     const body = JSON.stringify({
       event_type: 'assets',
       object_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
-      realm: 'files',
-      operation: 'create',
-      data: {
-        asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
-        id: '32e37242-f31c-11f1-b869-622fed8c3303'
-      }
+      operation: 'publish',
+      data: {}
     });
 
     await expect(
-      handler({ Records: [record('asset', body, 'asset/create')] })
+      handler({ Records: [record('publish', body, 'asset/publish')] })
     ).resolves.toEqual({ batchItemFailures: [] });
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/atom',
-      expect.objectContaining({ method: 'POST', body })
-    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const endpoint of ['atom', 'file']) {
+      expect(fetchMock).toHaveBeenCalledWith(
+        `https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/${endpoint}`,
+        expect.objectContaining({ method: 'PUT', body })
+      );
+    }
   });
 
-  it('logs asset publish webhooks without forwarding them', async () => {
-    const payload = {
-      event_type: 'assets',
-      object_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
-      operation: 'publish',
-      data: { asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4' }
-    };
+  it.each([0, 1])(
+    'retries a publish message when destination %i fails',
+    async failedIndex => {
+      fetchMock.mockResolvedValueOnce(
+        new Response(null, { status: failedIndex === 0 ? 503 : 200 })
+      );
+      if (failedIndex === 1) {
+        fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      }
+      const body = '{"object_id":"31e32478"}';
 
-    await expect(
-      handler({
-        Records: [record('publish', JSON.stringify(payload), 'asset/publish')]
-      })
-    ).resolves.toEqual({ batchItemFailures: [] });
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(console.log).toHaveBeenCalledWith(
-      JSON.stringify({
-        message: 'Received Iconik asset publish webhook',
-        sqsMessageId: 'publish',
-        webhookType: 'asset/publish',
-        payload
-      })
-    );
-  });
+      await expect(
+        handler({ Records: [record('publish', body, 'asset/publish')] })
+      ).resolves.toEqual({
+        batchItemFailures: [{ itemIdentifier: 'publish' }]
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(failedIndex + 1);
+    }
+  );
 
   it.each([
-    ['missing data', '{}', 'asset/create', 'missing or invalid data.asset_id'],
     [
-      'unsafe asset_id',
-      '{"data":{"asset_id":"../../webhook"}}',
-      'asset/create',
-      'missing or invalid data.asset_id'
+      'data.asset_id',
+      { data: { asset_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4' } }
     ],
-    ['unknown type', '{}', 'asset/delete', 'unknown webhookType']
+    [
+      'object_id',
+      {
+        event_type: 'assets',
+        realm: 'metadata',
+        object_id: '31e32478-f31c-11f1-a5ea-9e51821fafe4',
+        data: { metadata_values: {} }
+      }
+    ]
+  ])(
+    'routes asset update webhooks identified by %s to the metadata endpoint',
+    async (_, payload) => {
+      fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+      const body = JSON.stringify(payload);
+
+      await expect(
+        handler({ Records: [record('update', body, 'asset/update')] })
+      ).resolves.toEqual({ batchItemFailures: [] });
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://mam.example/api/iconik/assets/31e32478-f31c-11f1-a5ea-9e51821fafe4/metadata',
+        expect.objectContaining({ method: 'PUT', body })
+      );
+    }
+  );
+
+  it.each([
+    [
+      'asset create',
+      '{"data":{"asset_id":"31e32478"}}',
+      'asset/create',
+      'asset/create forwarding is disabled'
+    ],
+    [
+      'closed file update',
+      '{"data":{"asset_id":"31e32478","status":"CLOSED"}}',
+      'file/update',
+      'file/update forwarding is disabled'
+    ],
+    [
+      'publish without an asset ID',
+      '{"data":{}}',
+      'asset/publish',
+      'missing or invalid data.asset_id or object_id'
+    ],
+    [
+      'open file update',
+      '{"data":{"asset_id":"31e32478","status":"OPEN"}}',
+      'file/update',
+      'file/update forwarding is disabled'
+    ],
+    [
+      'update without an asset ID',
+      '{"object_id":"../../webhook","data":{}}',
+      'asset/update',
+      'missing or invalid data.asset_id or object_id'
+    ],
+    ['unknown type', '{}', 'asset/delete', 'unknown webhookType'],
+    ['legacy test type', '{}', 'test', 'unknown webhookType'],
+    ['missing type', '{}', undefined, 'unknown webhookType']
   ])('discards messages with %s', async (_, body, webhookType, reason) => {
     await expect(
       handler({ Records: [record('bad', body, webhookType)] })
@@ -162,7 +214,8 @@ describe('handler', () => {
       JSON.stringify({
         message: `Discarding webhook: ${reason}`,
         sqsMessageId: 'bad',
-        webhookType
+        webhookType,
+        payload: JSON.parse(body) as unknown
       })
     );
   });
@@ -172,18 +225,22 @@ describe('handler', () => {
 
     await expect(
       handler({
-        Records: [record('invalid', 'not json'), record('valid', 'null')]
+        Records: [
+          record('invalid', 'not json', 'asset/update'),
+          record('valid', '{"object_id":"31e32478"}', 'asset/update')
+        ]
       })
     ).resolves.toEqual({ batchItemFailures: [] });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://mam.example/api/iconik/webhook',
-      expect.objectContaining({ body: 'null' })
+      'https://mam.example/api/iconik/assets/31e32478/metadata',
+      expect.objectContaining({ body: '{"object_id":"31e32478"}' })
     );
     expect(console.error).toHaveBeenCalledWith(
       JSON.stringify({
         message: 'Discarding webhook with invalid JSON',
-        sqsMessageId: 'invalid'
+        sqsMessageId: 'invalid',
+        webhookType: 'asset/update'
       })
     );
   });
@@ -198,10 +255,14 @@ describe('handler', () => {
     await expect(
       handler({
         Records: [
-          record('success'),
-          record('missing-endpoint'),
-          record('server-error'),
-          record('network-error')
+          record('success', '{"object_id":"31e32478"}', 'asset/update'),
+          record(
+            'missing-endpoint',
+            '{"object_id":"31e32478"}',
+            'asset/update'
+          ),
+          record('server-error', '{"object_id":"31e32478"}', 'asset/update'),
+          record('network-error', '{"object_id":"31e32478"}', 'asset/update')
         ]
       })
     ).resolves.toEqual({

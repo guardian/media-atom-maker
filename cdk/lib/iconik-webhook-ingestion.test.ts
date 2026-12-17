@@ -13,4 +13,26 @@ void suite('The IconikWebhookIngestion stack', () => {
 		const template = Template.fromStack(stack);
 		t.assert.snapshot(template.toJSON());
 	});
+
+	void test('exposes only asset publish and update webhooks', () => {
+		const app = new App();
+		const stack = new IconikWebhookIngestion(app, 'IconikWebhookIngestion', {
+			stack: 'media-service',
+			stage: 'TEST',
+		});
+		const template = Template.fromStack(stack);
+		template.resourceCountIs('AWS::ApiGateway::Method', 2);
+		template.resourceCountIs('AWS::ApiGateway::Resource', 3);
+		template.hasResourceProperties('AWS::ApiGateway::Resource', {
+			PathPart: 'asset',
+		});
+		template.hasResourceProperties('AWS::ApiGateway::Resource', {
+			PathPart: 'publish',
+		});
+		template.hasResourceProperties('AWS::ApiGateway::Resource', {
+			PathPart: 'update',
+		});
+		template.hasOutput('AssetPublishWebhookUrl', {});
+		template.hasOutput('AssetUpdateWebhookUrl', {});
+	});
 });

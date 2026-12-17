@@ -153,22 +153,24 @@ class IconikController(
       }
   }
 
-  def receiveWebhook(): Action[AnyContent] = APIHMACAuthAction { request =>
-    request.body.asJson match {
-      case Some(event) =>
-        log.info(s"Received Iconik webhook: ${Json.stringify(event)}")
-        Ok
-      case None =>
-        BadRequest("Unable to parse body as JSON")
-    }
-  }
+  def createOrUpdateAtom(assetId: String): Action[AnyContent] =
+    receiveAssetWebhook(assetId, "asset create")
 
-  def receiveAssetCreated(assetId: String): Action[AnyContent] =
+  def createOrUpdateFile(assetId: String): Action[AnyContent] =
+    receiveAssetWebhook(assetId, "file")
+
+  def updateAtomMetadata(assetId: String): Action[AnyContent] =
+    receiveAssetWebhook(assetId, "metadata update")
+
+  private def receiveAssetWebhook(
+      assetId: String,
+      eventType: String
+  ): Action[AnyContent] =
     APIHMACAuthAction { request =>
       request.body.asJson match {
         case Some(event) =>
           log.info(
-            s"Received Iconik asset create webhook for asset $assetId: ${Json.stringify(event)}"
+            s"Received Iconik $eventType webhook for asset $assetId: ${Json.stringify(event)}"
           )
           Ok
         case None =>
