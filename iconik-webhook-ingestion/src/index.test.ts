@@ -148,7 +148,9 @@ describe('handler', () => {
 
     await expect(
       handler({
-        Records: [record('publish', '{"object_id":"31e32478"}', 'asset/publish')]
+        Records: [
+          record('publish', '{"object_id":"31e32478"}', 'asset/publish')
+        ]
       })
     ).resolves.toEqual({
       batchItemFailures: [{ itemIdentifier: 'publish' }]
