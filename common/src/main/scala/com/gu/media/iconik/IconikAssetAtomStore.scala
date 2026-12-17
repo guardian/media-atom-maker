@@ -30,6 +30,14 @@ object IconikAssetAtom {
 class IconikAssetAtomStore(aws: DynamoAccess, tableName: String) {
   private val table = Table[IconikAssetAtom](tableName)
 
+  def getByAssetId(
+      assetId: String
+  ): Either[DynamoReadError, Option[IconikAssetAtom]] =
+    aws.scanamo
+      .exec(table.consistently.get("assetId" === assetId))
+      .map(_.map(Some(_)))
+      .getOrElse(Right(None))
+
   /** Stores the mapping unless the asset already has one. Returns the mapping
     * that is stored afterwards, so repeated deliveries for the same asset all
     * get the same atom ID.

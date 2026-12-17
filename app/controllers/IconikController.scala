@@ -178,7 +178,7 @@ class IconikController(
     APIHMACAuthAction.async { implicit req =>
       socialsIntegrationFeatureSwitch {
         withAsset(assetId) { asset =>
-          withAtom(asset, req.user) { (_, atom) =>
+          withExistingAtom(assetId) { atom =>
             IconikFile.selectSourceFile(asset.files) match {
               case None =>
                 log.warn(s"Iconik asset $assetId has no closed file to upload")
@@ -305,6 +305,44 @@ class IconikController(
         )
 
       case Right(Some(asset)) => f(asset)
+    }
+
+  private def withExistingAtom(assetId: String)(
+      f: MediaAtom => Future[Result]
+  ): Future[Result] =
+    stores.iconikAssetAtomStore.getByAssetId(assetId) match {
+      case Left(error) =>
+        log.error(
+          s"dynamo failure getting iconik asset $assetId mapping: ${DynamoReadError.describe(error)}"
+        )
+        Future.successful(
+          ServiceUnavailable(errorJson("Failed to access DynamoDB"))
+        )
+      case Right(None) =>
+        log.warn(s"No atom mapping for Iconik asset $assetId")
+        Future.successful(NotFound(errorJson("Asset has no atom")))
+      case Right(Some(mapping)) =>
+        previewDataStore.getAtom(mapping.atomId) match {
+          case Right(atom) =>
+            f(
+              MediaAtom.fromThrift(
+                atom,
+                MediaAtomPublishSettings(mapping.atomId)
+              )
+            )
+          case Left(IDNotFound) =>
+            log.warn(
+              s"Atom ${mapping.atomId} for Iconik asset $assetId not found"
+            )
+            Future.successful(NotFound(errorJson("Asset atom not found")))
+          case Left(error) =>
+            log.error(
+              s"Failed to get atom ${mapping.atomId} for Iconik asset $assetId: ${error.msg}"
+            )
+            Future.successful(
+              ServiceUnavailable(errorJson("Failed to fetch atom"))
+            )
+        }
     }
 
   // Finds or claims the atom ID for the asset and makes sure the atom exists

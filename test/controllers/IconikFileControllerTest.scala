@@ -1,6 +1,6 @@
 package controllers
 
-import com.gu.atom.data.PreviewDynamoDataStoreV2
+import com.gu.atom.data.{IDConflictError, IDNotFound, PreviewDynamoDataStoreV2}
 import com.gu.media.{MediaAtomMakerPermissionsProvider, TestHelpers}
 import com.gu.media.iconik.{
   IconikAsset,
@@ -29,7 +29,7 @@ import org.mockito.MockitoSugar.{
   verifyZeroInteractions,
   when
 }
-import org.scanamo.DynamoReadError
+import org.scanamo.{DynamoReadError, MissingProperty}
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import play.api.Configuration
@@ -91,8 +91,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
     when(stores.iconikAssetAtomStore).thenReturn(mappings)
     when(assetClient.getAsset(asset.id, credentials))
       .thenReturn(Future.successful(Right(Some(asset))))
-    when(mappings.getOrClaim(eqTo(asset.id), any[String]))
-      .thenReturn(Right(mapping))
+    when(mappings.getByAssetId(asset.id)).thenReturn(Right(Some(mapping)))
     when(preview.getAtom(mapping.atomId)).thenReturn(Right(atom.asThrift))
 
     val auth = new PanDomainAuthActions {
@@ -110,7 +109,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
 
     val controller = new IconikController(
       ConfigFactory.parseString(
-        s"iconik.socials.ingeration.enabled = $enabled"
+        s"iconik.socials.intergration.enabled = $enabled"
       ),
       mock[AWSConfig],
       auth,
@@ -196,6 +195,46 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
 
     status(f.call) shouldBe SERVICE_UNAVAILABLE
     verify(f.mappings, never).claimFileUpload(any[String], any[String])
+    verifyZeroInteractions(f.uploader)
+  }
+
+  it should "return not found without claiming a mapping when the asset has no atom" in {
+    val f = new Fixture()
+    when(f.mappings.getByAssetId(asset.id)).thenReturn(Right(None))
+
+    status(f.call) shouldBe NOT_FOUND
+    verify(f.mappings, never).getOrClaim(any[String], any[String])
+    verify(f.preview, never).getAtom(any[String])
+    verifyZeroInteractions(f.uploader)
+  }
+
+  it should "return not found without creating an atom when the mapping has no atom" in {
+    val f = new Fixture()
+    when(f.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
+
+    status(f.call) shouldBe NOT_FOUND
+    verify(f.mappings, never).getOrClaim(any[String], any[String])
+    verify(f.preview, never).createAtom(any())
+    verifyZeroInteractions(f.uploader)
+  }
+
+  it should "return unavailable if the asset-to-atom mapping cannot be read" in {
+    val f = new Fixture()
+    when(f.mappings.getByAssetId(asset.id)).thenReturn(Left(MissingProperty))
+
+    status(f.call) shouldBe SERVICE_UNAVAILABLE
+    verify(f.mappings, never).getOrClaim(any[String], any[String])
+    verify(f.preview, never).getAtom(any[String])
+    verifyZeroInteractions(f.uploader)
+  }
+
+  it should "return unavailable if the atom lookup fails" in {
+    val f = new Fixture()
+    when(f.preview.getAtom(mapping.atomId)).thenReturn(Left(IDConflictError))
+
+    status(f.call) shouldBe SERVICE_UNAVAILABLE
+    verify(f.mappings, never).getOrClaim(any[String], any[String])
+    verify(f.preview, never).createAtom(any())
     verifyZeroInteractions(f.uploader)
   }
 
