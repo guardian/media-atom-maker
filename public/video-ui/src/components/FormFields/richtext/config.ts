@@ -17,3 +17,9 @@ export const standfirstConfig = {
   allowedMarks: ['strong', 'strike', 'subscript', 'superscript', 'em', 'link'],
   inlineOnly: false
 };
+
+export const creditsConfig = {
+  allowedNodes: ['text', 'paragraph', 'hard_break', 'bullet_list', 'list_item'],
+  allowedMarks: ['strong', 'strike', 'subscript', 'superscript', 'em', 'link'],
+  inlineOnly: false
+};

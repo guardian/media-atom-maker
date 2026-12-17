@@ -97,6 +97,7 @@ export type Video = {
   source?: string;
   description?: string;
   trailText?: string;
+  credits?: string;
   posterImage?: Image;
   trailImage?: Image;
   youtubeOverrideImage?: Image;

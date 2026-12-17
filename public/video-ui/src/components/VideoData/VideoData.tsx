@@ -19,7 +19,8 @@ import { formNames } from '../../constants/formNames';
 import FieldNotification from '../../constants/FieldNotification';
 import {
   trailTextConfig,
-  standfirstConfig
+  standfirstConfig,
+  creditsConfig
 } from '../FormFields/richtext/config';
 import { ExpireNowComponent } from '../FormFields/ExpireNow';
 import { addOrDropBundlingTags } from '../../services/KeywordsApi';
@@ -121,6 +122,18 @@ export default class VideoData extends React.Component<Props> {
           >
             {/* @ts-expect-error TS(2769): No overload matches this call. */}
             <RichTextField config={standfirstConfig} />
+          </ManagedField>
+        )}
+        {canHaveComposerPage && (
+          {/* @ts-expect-error TS(2769): No overload matches this call. */}
+          <ManagedField
+            fieldLocation="credits"
+            name="Credits"
+            maxLength={fieldLengths.credits.charMax}
+            maxWordLength={fieldLengths.credits.max}
+          >
+            {/* @ts-expect-error TS(2769): No overload matches this call. */}
+            <RichTextField config={creditsConfig} />
           </ManagedField>
         )}
         {canHaveComposerPage && (
