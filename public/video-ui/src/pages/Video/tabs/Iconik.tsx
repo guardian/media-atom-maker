@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { useSelector } from 'react-redux';
 import { Tab, TabPanel } from 'react-tabs';
 import Icon from '../../../components/Icon';
+import { IconikPublications } from '../../../components/Iconik/IconikPublications';
 import { getIconikItemById, IconikItemType } from '../../../services/IconikApi';
 import { Video } from '../../../services/VideosApi';
-import { RootState } from '../../../util/setupStore';
 
 export const IconikTab = ({ disabled, ...rest }: { disabled: boolean }) => {
   return (
@@ -19,7 +18,7 @@ IconikTab.tabsRole = Tab.tabsRole;
 export const IconikTabPanel = ({ video, ...rest }: { video: Video }) => {
   return (
     <TabPanel {...rest}>
-      <div className="form__group">
+      <div className="form__group react-tabs__tab-content">
         {video.iconikData && (
           <div>
             <header className="video__detailbox__header">Iconik</header>
@@ -60,6 +59,8 @@ export const IconikTabPanel = ({ video, ...rest }: { video: Video }) => {
             added in the &quot;upload&quot; view.
           </p>
         )}
+
+        <IconikPublications atomId={video.id} />
       </div>
     </TabPanel>
   );

@@ -64,14 +64,41 @@ object IconikCollection {
   }
 }
 
-case class IconikAsset(id: String, title: String)
+case class IconikFile(
+    id: String,
+    name: String,
+    size: Long,
+    directoryPath: Option[String],
+    status: Option[String]
+)
+
+object IconikFile {
+  implicit val reads: Reads[IconikFile] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      name <- (json \ "name").validate[String]
+      size <- (json \ "size").validate[Long]
+      directoryPath <- (json \ "directory_path").validateOpt[String]
+      status <- (json \ "status").validateOpt[String]
+    } yield IconikFile(id, name, size, directoryPath, status)
+  }
+
+  // TODO: Yet to determine which file is the active one to upload
+  def selectSourceFile(files: List[IconikFile]): Option[IconikFile] =
+    files.find(_.status.contains("CLOSED"))
+}
+
+case class IconikAsset(id: String, title: String, files: List[IconikFile] = Nil)
 
 object IconikAsset {
   implicit val reads: Reads[IconikAsset] = Reads { json =>
     for {
       id <- (json \ "id").validate[String]
       title <- (json \ "title").validate[String]
-    } yield IconikAsset(id, title)
+      files <- (json \ "files")
+        .validateOpt[List[IconikFile]]
+        .map(_.getOrElse(Nil))
+    } yield IconikAsset(id, title, files)
   }
 }
 
@@ -154,6 +181,37 @@ case class DynamoFailure(
     message: String,
     cause: Option[Throwable] = None
 ) extends IconikValidationError
+
+case class IconikPublication(
+    id: String,
+    destinationType: String,
+    destinationName: String,
+    publishedAt: String,
+    status: String,
+    title: Option[String]
+)
+
+object IconikPublication {
+  implicit val reads: Reads[IconikPublication] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      destinationType <- (json \ "destination_type").validate[String]
+      destinationName <- (json \ "destination_name").validate[String]
+      publishedAt <- (json \ "date_published_at").validate[String]
+      status <- (json \ "publication_status").validate[String]
+      title <- (json \ "title").validateOpt[String]
+    } yield IconikPublication(
+      id,
+      destinationType,
+      destinationName,
+      publishedAt,
+      status,
+      title
+    )
+  }
+
+  implicit val writes: OWrites[IconikPublication] = Json.writes
+}
 
 case class IconikRequestFailure(
     message: String,

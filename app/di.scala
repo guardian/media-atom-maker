@@ -261,6 +261,13 @@ class MediaAtomMaker(context: Context)
     controllerComponents
   )
 
+  private val iconikFileUploader = new IconikFileUploader(
+    aws,
+    stepFunctions,
+    iconikApiClient,
+    iconikCredentials
+  )
+
   private val iconikController = new IconikController(
     config,
     aws,
@@ -268,7 +275,9 @@ class MediaAtomMaker(context: Context)
     stores,
     iconikSyncService,
     iconikApiClient,
+    iconikApiClient,
     iconikCredentials,
+    iconikFileUploader,
     controllerComponents
   )
   private val iconikValidationController = new IconikValidationController(
