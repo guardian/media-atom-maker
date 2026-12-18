@@ -230,7 +230,7 @@ class IconikController(
     APIHMACAuthAction.async { implicit req =>
       socialsIntegrationFeatureSwitch {
         withAsset(assetId) { asset =>
-          withAtom(asset, req.user) { (mapping, _) =>
+          withExistingOrCreatedAtom(asset, req.user) { (mapping, _) =>
             val atomUrl =
               s"https://${config.getString("host")}/videos/${mapping.atomId}"
             iconikAssetClient
@@ -393,7 +393,7 @@ class IconikController(
     }
 
   // Finds or claims the atom ID for the asset and makes sure the atom exists
-  private def withAtom(asset: IconikAsset, user: PandaUser)(
+  private def withExistingOrCreatedAtom(asset: IconikAsset, user: PandaUser)(
       f: (IconikAssetAtom, MediaAtom) => Future[Result]
   ): Future[Result] =
     stores.iconikAssetAtomStore
