@@ -14,7 +14,3 @@ object UploadCredentials {
   implicit val format: Format[UploadCredentials] =
     Jsonx.formatCaseClass[UploadCredentials]
 }
-
-case class UploadCredentialsRequest(
-    atomId: String
-)

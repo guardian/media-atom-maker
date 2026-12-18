@@ -52,9 +52,6 @@ class AWSConfig(
 
   lazy val tagManagerUrl = getMandatoryString("tagManager.url")
 
-  lazy val expiryPollerName = "Expiry"
-  lazy val expiryPollerLastName = "Poller"
-
   final override def region = AwsAccess.regionFrom(this)
 
   final override def readTag(tagName: String) = {
