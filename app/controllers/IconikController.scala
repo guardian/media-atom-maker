@@ -230,15 +230,29 @@ class IconikController(
     APIHMACAuthAction.async { implicit req =>
       socialsIntegrationFeatureSwitch {
         withAsset(assetId) { asset =>
-          withAtom(asset, req.user) { (mapping, _) =>
-            Future.successful(
-              Ok(
-                Json.obj(
-                  "assetId" -> mapping.assetId,
-                  "atomId" -> mapping.atomId
-                )
-              )
-            )
+          withExistingOrCreatedAtom(asset, req.user) { (mapping, _) =>
+            val atomUrl =
+              s"https://${config.getString("host")}/videos/${mapping.atomId}"
+            iconikAssetClient
+              .setAssetAtomUrl(assetId, atomUrl, iconikCredentials)
+              .map {
+                case Right(_) =>
+                  Ok(
+                    Json.obj(
+                      "assetId" -> mapping.assetId,
+                      "atomId" -> mapping.atomId
+                    )
+                  )
+                case Left(failure) =>
+                  val message =
+                    s"Failed to update Atom URL for Iconik asset $assetId"
+                  failure.cause.fold(
+                    log.error(s"$message: ${failure.message}")
+                  )(log.error(message, _))
+                  BadGateway(
+                    errorJson("Failed to update Atom URL in Iconik")
+                  )
+              }
           }
         }
       }
@@ -379,7 +393,7 @@ class IconikController(
     }
 
   // Finds or claims the atom ID for the asset and makes sure the atom exists
-  private def withAtom(asset: IconikAsset, user: PandaUser)(
+  private def withExistingOrCreatedAtom(asset: IconikAsset, user: PandaUser)(
       f: (IconikAssetAtom, MediaAtom) => Future[Result]
   ): Future[Result] =
     stores.iconikAssetAtomStore

@@ -18,7 +18,9 @@ HMAC secret from Secrets Manager at
 `media-service/<STAGE>/media-atom-maker/hostname` and
 `media-service/<STAGE>/media-atom-maker/hmac-secret`.
 
-The atom endpoint creates or finds an atom for the asset. The file endpoint
+The atom endpoint creates or finds an atom for the asset and writes its URL to
+Iconik. If that update fails, the request fails and the webhook is retried.
+The file endpoint
 looks up the existing atom and starts a self-hosted upload of a closed source
 file. It returns 404 if the mapping or atom is missing; if no closed file is
 available, the request is retried. Metadata updates are logged and acknowledged without
