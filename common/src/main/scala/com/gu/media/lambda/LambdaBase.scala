@@ -38,15 +38,4 @@ trait LambdaBase extends Settings with AwsAccess with HMACSettings {
         ConfigFactory.empty()
     }
   }
-
-  private def getDevProfile = {
-    val localConfig = ConfigFactory.load()
-
-    // we must use the local config, as we may not have downloaded the remote stuff yet
-    if (localConfig.hasPath("aws.profile")) {
-      Some(localConfig.getString("aws.profile"))
-    } else {
-      None
-    }
-  }
 }
