@@ -1,12 +1,7 @@
 import moment from 'moment';
-import React, { useEffect, useState } from 'react';
-import { useDispatch } from 'react-redux';
-import { showError } from '../../slices/error';
-import { AppDispatch } from '../../util/setupStore';
-import {
-  getIconikPublications,
-  IconikPublication
-} from '../../services/IconikApi';
+import React from 'react';
+import { getIconikPublications } from '../../services/IconikApi';
+import { useFetchIconikAssetData } from './useFetchIconikAssetData';
 
 const platformNames: Record<string, string> = {
   tiktok: 'TikTok',
@@ -14,33 +9,15 @@ const platformNames: Record<string, string> = {
 };
 
 export function IconikPublications({ atomId }: { atomId: string }) {
-  const dispatch = useDispatch<AppDispatch>();
-  const [isLoading, setIsLoading] = useState(true);
-  const [unavailableReason, setUnavailableReason] = useState<
-    null | 'feature-disabled' | 'no-iconik-asset'
-  >(null);
-  const [publications, setPublications] = useState<IconikPublication[]>([]);
-
-  useEffect(() => {
-    setIsLoading(true);
-    setUnavailableReason(null);
-
-    getIconikPublications(atomId)
-      .then(publications => {
-        setPublications(publications);
-        setIsLoading(false);
-      })
-      .catch(e => {
-        if (e instanceof Response && e.status === 503) {
-          setUnavailableReason('feature-disabled');
-        } else if (e instanceof Response && e.status === 404) {
-          setUnavailableReason('no-iconik-asset');
-        } else {
-          dispatch(showError('Failed to fetch publications from Iconik', e));
-        }
-        setIsLoading(false);
-      });
-  }, [atomId, dispatch]);
+  const {
+    data: publications,
+    isLoading,
+    unavailableReason
+  } = useFetchIconikAssetData({
+    atomId,
+    fetchData: getIconikPublications,
+    errorMessage: 'Could not retrieve publications from Iconik'
+  });
 
   if (unavailableReason === 'feature-disabled') {
     return null;
@@ -56,7 +33,7 @@ export function IconikPublications({ atomId }: { atomId: string }) {
         <p>Loading publications from Iconik...</p>
       ) : unavailableReason === 'no-iconik-asset' ? (
         <p>No Iconik asset associated with this video.</p>
-      ) : publications.length === 0 ? (
+      ) : !publications || publications.length === 0 ? (
         <p>No publications found for this Iconik asset.</p>
       ) : (
         <table className="table table--full-width">

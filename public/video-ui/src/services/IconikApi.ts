@@ -54,6 +54,12 @@ export function getIconikItemById(id: string, itemType: IconikItemType) {
   });
 }
 
+export function getIconikAsset(atomId: string) {
+  return apiRequest<{ id: string }>({
+    url: `/api/atoms/${encodeURIComponent(atomId)}/iconik/asset`
+  });
+}
+
 export type IconikPublication = {
   id: string;
   destinationType: string;
