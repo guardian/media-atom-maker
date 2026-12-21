@@ -15,7 +15,6 @@ type Props = {
 
 class ContentChangeDetails extends React.Component<Props> {
   getTextField = (path: string, caption: string) => (
-    // @ts-expect-error TS(2769): No overload matches this call.
     <ManagedField fieldLocation={path} name={caption}>
       {/* @ts-expect-error TS(2769): No overload matches this call. */}
       <TextInput />
@@ -23,8 +22,7 @@ class ContentChangeDetails extends React.Component<Props> {
   );
 
   getDateField = (path: string, caption: string) => (
-    // @ts-expect-error TS(2769): No overload matches this call.
-    <ManagedField fieldLocation={path} name={caption} className="unhide">
+    <ManagedField fieldLocation={path} name={caption}>
       <ManagedDatePicker />
     </ManagedField>
   );

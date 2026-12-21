@@ -101,7 +101,6 @@ export default class VideoData extends React.Component<Props> {
         formName={formNames.videoData}
         formClass="atom__edit__form"
       >
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="title"
           name={canHaveComposerPage ? 'Headline' : 'Title'}
@@ -112,7 +111,6 @@ export default class VideoData extends React.Component<Props> {
           <TextInput />
         </ManagedField>
         {canHaveComposerPage && (
-          /* @ts-expect-error TS(2769): No overload matches this call. */
           <ManagedField
             fieldLocation="description"
             name="Standfirst"
@@ -124,7 +122,6 @@ export default class VideoData extends React.Component<Props> {
           </ManagedField>
         )}
         {canHaveComposerPage && (
-          /* @ts-expect-error TS(2769): No overload matches this call. */
           <ManagedField
             fieldLocation="trailText"
             derivedFrom={video.description}
@@ -143,22 +140,18 @@ export default class VideoData extends React.Component<Props> {
           </ManagedField>
         )}
         {canHaveComposerPage && (
-          /* @ts-expect-error TS(2769): No overload matches this call. */
           <ManagedField
             fieldLocation="byline"
             name="Byline"
-            formRowClass="form__row__byline"
             tagType={TagTypes.contributor}
           >
             <TagPicker />
           </ManagedField>
         )}
         {canHaveComposerPage && (
-          /* @ts-expect-error TS(2769): No overload matches this call. */
           <ManagedField
             fieldLocation="commissioningDesks"
             name="Commissioning Desks"
-            formRowClass="form__row__byline"
             tagType={TagTypes.tracking}
             isDesired={!canonicalVideoPageExists}
             isRequired={canonicalVideoPageExists}
@@ -169,11 +162,9 @@ export default class VideoData extends React.Component<Props> {
           </ManagedField>
         )}
         {video.platform !== 'Youtube' && (
-          /* @ts-expect-error TS(2769): No overload matches this call. */
           <ManagedField
             fieldLocation="atomTagIds"
             name="Tags"
-            formRowClass="form__row__byline"
             isDesired={mustHaveTags}
             isRequired={false}
             inputPlaceholder="Search tags (type '*' to show all)"
@@ -188,11 +179,9 @@ export default class VideoData extends React.Component<Props> {
           </ManagedField>
         )}
         {canHaveComposerPage && (
-          /* @ts-expect-error TS(2769): No overload matches this call. */
           <ManagedField
             fieldLocation="keywords"
             name="Composer Keywords"
-            formRowClass="form__row__byline"
             tagType={isCommercialType ? TagTypes.commercial : TagTypes.keyword}
             isDesired={true}
             inputPlaceholder="Search keywords (type '*' to show all)"
@@ -203,12 +192,10 @@ export default class VideoData extends React.Component<Props> {
             <TagPicker disableTextInput />
           </ManagedField>
         )}
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField fieldLocation="source" name="Video Source">
           {/* @ts-expect-error TS(2769): No overload matches this call. */}
           <TextInput />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField fieldLocation="expiryDate" name="Expiry Date">
           <DatePicker />
           <ExpireNowComponent
@@ -221,7 +208,6 @@ export default class VideoData extends React.Component<Props> {
             fieldValue={(video as any).fieldValue}
           />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="category"
           name="Category"
@@ -230,7 +216,6 @@ export default class VideoData extends React.Component<Props> {
           {/* @ts-expect-error TS(2769): No overload matches this call. */}
           <SelectBox selectValues={videoCategories} />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField fieldLocation="duration" name="Video Duration (mm:ss)">
           {/* @ts-expect-error TS(2740): Type '{}' is missing the following properties from... Remove this comment to see the full error message */}
           <DurationInput />

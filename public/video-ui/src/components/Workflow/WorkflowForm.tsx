@@ -42,7 +42,6 @@ export class WorkflowForm extends React.Component<Props> {
         editable={this.props.editable}
         formName="WorkflowDetails"
       >
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="prodOffice"
           name="Production Office"
@@ -51,7 +50,6 @@ export class WorkflowForm extends React.Component<Props> {
           {/* @ts-expect-error TS(2769): No overload matches this call. */}
           <SelectBox selectValues={this.props.workflowProductionOffices} />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="section"
           name="Section"
@@ -60,7 +58,6 @@ export class WorkflowForm extends React.Component<Props> {
           {/* @ts-expect-error TS(2769): No overload matches this call. */}
           <SelectBox selectValues={this.props.workflowSections} />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="note"
           name="Note"
@@ -69,7 +66,6 @@ export class WorkflowForm extends React.Component<Props> {
           {/* @ts-expect-error TS(2769): No overload matches this call. */}
           <TextAreaInput />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="status"
           name="Status"
@@ -78,7 +74,6 @@ export class WorkflowForm extends React.Component<Props> {
           {/* @ts-expect-error TS(2769): No overload matches this call. */}
           <SelectBox selectValues={this.props.workflowStatuses} />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="priority"
           name="Priority"

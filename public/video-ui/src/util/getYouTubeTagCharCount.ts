@@ -1,4 +1,4 @@
-export function getYouTubeTagCharCount(tags: Array<string>) {
+export function getYouTubeTagCharCount(tags: string[] | null | undefined) {
   if (!Array.isArray(tags)) {
     return 0;
   }

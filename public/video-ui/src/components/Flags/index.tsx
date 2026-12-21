@@ -51,7 +51,6 @@ class Flags extends React.Component<Props> {
         formClass="atom__edit__form"
       >
         {canHaveComposerPage && (
-          // @ts-expect-error TS(2769): No overload matches this call.
           <ManagedField
             fieldLocation="blockAds"
             name="Block ads"
@@ -70,7 +69,6 @@ class Flags extends React.Component<Props> {
           </ManagedField>
         )}
         {canHaveComposerPage && (
-          // @ts-expect-error TS(2769): No overload matches this call.
           <ManagedField
             fieldLocation="composerCommentsEnabled"
             name="Comments"
@@ -81,7 +79,6 @@ class Flags extends React.Component<Props> {
           </ManagedField>
         )}
         {canHaveComposerPage && (
-          // @ts-expect-error TS(2769): No overload matches this call.
           <ManagedField
             fieldLocation="optimisedForWeb"
             name="Optimised for Web"
@@ -91,7 +88,6 @@ class Flags extends React.Component<Props> {
             <CheckBox />
           </ManagedField>
         )}
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="sensitive"
           name="Sensitive"
@@ -100,7 +96,6 @@ class Flags extends React.Component<Props> {
           {/* @ts-expect-error TS(2769): No overload matches this call. */}
           <CheckBox />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="legallySensitive"
           name="Legally Sensitive"
@@ -110,7 +105,6 @@ class Flags extends React.Component<Props> {
           <CheckBox />
         </ManagedField>
         {canHaveComposerPage && (
-          // @ts-expect-error TS(2769): No overload matches this call.
           <ManagedField
             fieldLocation="suppressRelatedContent"
             name="Suppress related content"

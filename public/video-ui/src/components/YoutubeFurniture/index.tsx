@@ -44,7 +44,7 @@ class YoutubeFurniture extends React.Component<Props> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   hasChannels = () => (this.props as any).youtube.channels.length !== 0;
 
-  validateYouTubeDescription = (description: string) => {
+  validateYouTubeDescription = (description: string | null | undefined) => {
     return description && description.match(/<|>/)
       ? new FieldNotification(
           'required',
@@ -54,7 +54,7 @@ class YoutubeFurniture extends React.Component<Props> {
       : null;
   };
 
-  validateYouTubeKeywords = (youTubeKeywords: string[]) => {
+  validateYouTubeKeywords = (youTubeKeywords: string[] | null | undefined) => {
     const charLimit = YouTubeKeywords.maxCharacters;
     const numberOfChars = getYouTubeTagCharCount(youTubeKeywords);
     const characterCountExceeded = numberOfChars > charLimit;
@@ -114,7 +114,6 @@ class YoutubeFurniture extends React.Component<Props> {
           {/* @ts-expect-error TS(2769): No overload matches this call. */}
           <SelectBox selectValues={availableChannels} />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="privacyStatus"
           name="Privacy Status"
@@ -125,12 +124,10 @@ class YoutubeFurniture extends React.Component<Props> {
             selectValues={PrivacyStates.forForm(availablePrivacyStates)}
           />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField fieldLocation="youtubeCategoryId" name="Category">
           {/* @ts-expect-error TS(2769): No overload matches this call. */}
           <SelectBox selectValues={categories} />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="youtubeTitle"
           name="Title"
@@ -140,7 +137,6 @@ class YoutubeFurniture extends React.Component<Props> {
           {/* @ts-expect-error TS(2769): No overload matches this call. */}
           <TextInput />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="youtubeDescription"
           name="Description"
@@ -152,7 +148,6 @@ class YoutubeFurniture extends React.Component<Props> {
           {/* @ts-expect-error TS(2769): No overload matches this call. */}
           <TextAreaInput />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="publishSettings.retainYoutubeFurniture"
           name="Furniture settings"
@@ -163,7 +158,6 @@ class YoutubeFurniture extends React.Component<Props> {
           {/* @ts-expect-error TS(2769): No overload matches this call. */}
           <CheckBox />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="publishSettings.retainYoutubeAds"
           name="Ads settings"
@@ -173,11 +167,9 @@ class YoutubeFurniture extends React.Component<Props> {
           {/* @ts-expect-error TS(2769): No overload matches this call. */}
           <CheckBox />
         </ManagedField>
-        {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField
           fieldLocation="tags"
           name="Keywords"
-          placeholder="No keywords"
           tagType={TagTypes.youtube}
           disabled={platform !== 'youtube'}
           customValidation={this.validateYouTubeKeywords}

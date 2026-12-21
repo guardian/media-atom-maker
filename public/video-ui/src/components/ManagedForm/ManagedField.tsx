@@ -7,31 +7,36 @@ import FieldNotification from '../../constants/FieldNotification';
 import { fieldsWithHtml } from '../../constants/fieldsWithHtml';
 import RequiredForComposer from '../../constants/requiredForComposer';
 import RequiredForDefaultVideo from '../../constants/requiredForDefaultVideo';
+import { ManagedFieldInjectedProps, WithNotification } from './types';
 
-type Props = {
+type Props<Value> = {
   fieldLocation: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData?: (...args: any[]) => any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateFormErrors?: (...args: any[]) => any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateWarnings?: (...args: any[]) => any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  customValidation?: (...args: any[]) => any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  data?: any;
-  fieldName?: string;
+  name: string;
+  children?: React.ReactNode;
+  // Injected by ManagedForm / ManagedSection
+  data?: object;
+  updateData?: (data: object) => Promise<unknown>;
+  updateFormErrors?: (
+    notification: FieldNotification | null,
+    fieldLocation: string
+  ) => void;
+  updateWarnings?: (hasWarning: boolean, fieldLocation: string) => void;
+  editable?: boolean;
+  // Passed at the call site
+  customValidation?: (
+    value: Value | null | undefined
+  ) => FieldNotification | null;
   isRequired?: boolean;
   isDesired?: boolean;
   disabled?: boolean;
-  editable?: boolean;
   maxLength?: number;
+  maxWordLength?: number;
   fieldDetails?: string;
   tagType?: string;
   inputPlaceholder?: string;
   tooltip?: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateSideEffects?: (...args: any[]) => any;
+  derivedFrom?: string;
+  updateSideEffects?: () => unknown;
 };
 
 type State = {
@@ -39,12 +44,11 @@ type State = {
   touched: boolean;
 };
 
-export class ManagedField extends React.Component<
-  Props & { derivedFrom?: string },
+export class ManagedField<Value = unknown> extends React.Component<
+  Props<Value>,
   State
 > {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  placeholder: any;
+  placeholder = '';
 
   state: State = {
     fieldNotification: null,
@@ -53,17 +57,22 @@ export class ManagedField extends React.Component<
 
   componentDidMount() {
     const value = this.props.data
-      ? this.props.data[this.props.fieldLocation]
+      ? (this.props.data as Record<string, Value | undefined>)[
+          this.props.fieldLocation
+        ]
       : null;
     this.checkErrorsAndWarnings(value);
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    this.placeholder = 'No ' + (this.props as any).name.split('(')[0];
+    this.placeholder = 'No ' + this.props.name.split('(')[0];
   }
 
-  checkErrorsAndWarnings(value: string) {
-    if (value && fieldsWithHtml.includes(this.props.fieldLocation)) {
-      value = getTextFromHtml(value);
+  checkErrorsAndWarnings(value: Value | null | undefined) {
+    if (
+      typeof value === 'string' &&
+      value &&
+      fieldsWithHtml.includes(this.props.fieldLocation)
+    ) {
+      value = getTextFromHtml(value) as Value;
     }
 
     const composerValidation = RequiredForComposer.fields.includes(
@@ -112,31 +121,35 @@ export class ManagedField extends React.Component<
     });
   }
 
-  updateFn = (newValue: string) => {
+  updateFn = (newValue: Value): Promise<unknown> => {
     this.setState({
       touched: true
     });
 
     this.checkErrorsAndWarnings(newValue);
 
-    // @ts-expect-error TS(2722): Cannot invoke an object which is possibly 'undefin... Remove this comment to see the full error message
+    if (!this.props.updateData) {
+      throw new Error(
+        `ManagedField "${this.props.fieldLocation}" must be rendered inside a ManagedForm or ManagedSection`
+      );
+    }
+
     return this.props
       .updateData(
         _set(
           this.props.fieldLocation,
           newValue === '' ? null : newValue,
-          this.props.data
+          this.props.data ?? {}
         )
       )
       .then(() => {
         if (this.props.updateSideEffects) {
-          return this.props.updateSideEffects(this.props.data);
+          return this.props.updateSideEffects();
         }
       });
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  getFieldValue(value: any) {
+  getFieldValue(value: Value | undefined): Value | string {
     if (!this.props.editable && !value) {
       return this.placeholder;
     }
@@ -148,22 +161,22 @@ export class ManagedField extends React.Component<
     return value;
   }
 
-  hasError(props: { notification: { type: string } }) {
+  hasError(props: WithNotification): boolean {
     return (
-      props.notification && props.notification.type === FieldNotification.error
+      !!props.notification &&
+      props.notification.type === FieldNotification.error
     );
   }
 
-  hasWarning(props: { notification: { type: string } }) {
+  hasWarning(props: WithNotification): boolean {
     return (
-      props.notification &&
+      !!props.notification &&
       props.notification.type === FieldNotification.warning
     );
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  displayPlaceholder(placeholder: any, fieldValue: any) {
-    return placeholder && placeholder === fieldValue;
+  displayPlaceholder(placeholder: string, fieldValue: unknown): boolean {
+    return !!placeholder && placeholder === fieldValue;
   }
 
   render() {
@@ -175,37 +188,38 @@ export class ManagedField extends React.Component<
       className += ' form-element--hidden';
     }
 
-    const hydratedChildren = React.Children.map(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (this.props as any).children,
-      child => {
-        return React.cloneElement(child, {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          fieldName: (this.props as any).name,
-          fieldValue: this.getFieldValue(
-            _get(this.props.fieldLocation, this.props.data)
-          ),
-          rawFieldValue: _get(this.props.fieldLocation, this.props.data),
-          onUpdateField: this.updateFn,
-          editable,
-          maxLength: this.props.maxLength,
-          notification: this.state.fieldNotification,
-          placeholder: this.placeholder,
-          touched: this.state.touched,
-          fieldDetails: this.props.fieldDetails,
-          hasError: this.hasError,
-          hasWarning: this.hasWarning,
-          displayPlaceholder: this.displayPlaceholder,
-          derivedFrom: this.props.derivedFrom,
-          // @ts-expect-error TS(2551): Property 'maxWordLength' does not exist on type 'R... Remove this comment to see the full error message
-          maxWordLength: this.props.maxWordLength,
-          tagType: this.props.tagType,
-          inputPlaceholder: this.props.inputPlaceholder,
-          tooltip: this.props.tooltip,
-          fieldLocation: this.props.fieldLocation,
-          updateSideEffects: this.props.updateSideEffects
-        });
-      }
+    const rawFieldValue: Value | undefined = _get(
+      this.props.fieldLocation,
+      this.props.data
+    );
+
+    const injectedProps: ManagedFieldInjectedProps<Value> = {
+      fieldName: this.props.name,
+      fieldValue: this.getFieldValue(rawFieldValue),
+      rawFieldValue,
+      onUpdateField: this.updateFn,
+      editable,
+      maxLength: this.props.maxLength,
+      notification: this.state.fieldNotification,
+      placeholder: this.placeholder,
+      touched: this.state.touched,
+      fieldDetails: this.props.fieldDetails,
+      hasError: this.hasError,
+      hasWarning: this.hasWarning,
+      displayPlaceholder: this.displayPlaceholder,
+      derivedFrom: this.props.derivedFrom,
+      maxWordLength: this.props.maxWordLength,
+      tagType: this.props.tagType,
+      inputPlaceholder: this.props.inputPlaceholder,
+      tooltip: this.props.tooltip,
+      fieldLocation: this.props.fieldLocation,
+      updateSideEffects: this.props.updateSideEffects
+    };
+
+    const hydratedChildren = React.Children.map(this.props.children, child =>
+      React.isValidElement<Partial<ManagedFieldInjectedProps<Value>>>(child)
+        ? React.cloneElement(child, injectedProps)
+        : child
     );
     return <div className={className}>{hydratedChildren}</div>;
   }

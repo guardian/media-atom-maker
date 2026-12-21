@@ -112,11 +112,9 @@ class Targeting extends React.Component<TargetingProps> {
                       // eslint-disable-next-line @typescript-eslint/no-explicit-any
                       targetCount={(this.props as any).targets.length}
                     />
-                    {/* @ts-expect-error TS(2769): No overload matches this call. */}
                     <ManagedField
                       fieldLocation="tagPaths"
                       name="Targeting tags"
-                      formRowClass="form__row__byline"
                       tagType={TagTypes.keyword}
                       isDesired={false}
                       isRequired={false}
@@ -125,7 +123,6 @@ class Targeting extends React.Component<TargetingProps> {
                       {/* @ts-expect-error TS(2322): Type '{ disableTextInput: true; }' is not assignab... Remove this comment to see the full error message */}
                       <TagPicker disableTextInput />
                     </ManagedField>
-                    {/* @ts-expect-error TS(2769): No overload matches this call. */}
                     <ManagedField
                       fieldLocation="activeUntil"
                       name="Active until"
