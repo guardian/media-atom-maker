@@ -97,6 +97,14 @@ class UploadTest
     Upload.getNextSubtitleVersion(upload2) mustBe 1L
   }
 
+  test("calculateChunks rejects non-positive and oversized uploads") {
+    an[IllegalArgumentException] must be thrownBy Upload.calculateChunks(0)
+    an[IllegalArgumentException] must be thrownBy Upload.calculateChunks(-1)
+    an[IllegalArgumentException] must be thrownBy Upload.calculateChunks(
+      Upload.MaxUploadSizeBytes + 1
+    )
+  }
+
   private def plutoMessage = PlutoSyncMetadataMessage(
     "video-upload",
     projectId = Some("project"),

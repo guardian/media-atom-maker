@@ -1,7 +1,7 @@
 package com.gu.media.upload
 
 import java.util.Date
-import com.gu.atom.data.PreviewDynamoDataStoreV2
+import com.gu.atom.data.{PreviewDynamoDataStoreV2, VersionConflictError}
 import com.gu.atom.publish.PreviewKinesisAtomPublisherV2
 import com.gu.contentatom.thrift.atom.media.{
   AssetType,
@@ -33,6 +33,7 @@ import com.gu.media.util.MediaAtomHelpers._
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
 
 import java.net.URI
+import scala.annotation.tailrec
 import scala.util.Try
 import scala.util.control.NonFatal
 
@@ -44,6 +45,8 @@ class AddAssetToAtom
     with UploadAccess
     with S3Access
     with Logging {
+  private val maxUpdateAttempts = 5
+
   private val selfHostedOrigin: String = getMandatoryString(
     "aws.upload.selfHostedOrigin"
   )
@@ -57,22 +60,12 @@ class AddAssetToAtom
 
   override def handle(upload: Upload): Upload = {
     val atomId = upload.metadata.pluto.atomId
-    val before = getAtom(atomId)
     val user = getUser(upload.metadata.user)
+    val assetVersion = upload.metadata.version
+    val asset = getAsset(upload, assetVersion)
 
-    val after = updateAtom(before, user) { mediaAtom =>
-      val assetVersion = upload.metadata.version
-
-      val asset = getAsset(upload, assetVersion)
-
-      addAssets(
-        mediaAtom,
-        asset,
-        assetVersion
-      )
-    }
-
-    saveAtom(after)
+    val updated = saveAtom(atomId, user, asset, assetVersion)
+    publishAtomUpdate(updated)
     AuditMessage(
       atomId,
       "Update",
@@ -94,9 +87,40 @@ class AddAssetToAtom
     }
   }
 
-  private def saveAtom(atom: Atom): Unit = {
-    store.updateAtom(atom)
+  private def saveAtom(
+      atomId: String,
+      user: com.gu.contentatom.thrift.User,
+      asset: List[ThriftAsset],
+      assetVersion: Long
+  ): Atom = {
+    @tailrec
+    def attempt(remainingAttempts: Int): Atom = {
+      val before = getAtom(atomId)
+      val after = updateAtom(before, user) { mediaAtom =>
+        addAssets(mediaAtom, asset, assetVersion)
+      }
 
+      store.updateAtom(after) match {
+        case Right(saved) =>
+          saved
+        case Left(conflict: VersionConflictError) if remainingAttempts > 1 =>
+          log.warn(
+            s"Revision conflict updating atom $atomId in AddAssetToAtom; retrying (${remainingAttempts - 1} attempts left)",
+            conflict
+          )
+          attempt(remainingAttempts - 1)
+        case Left(error) =>
+          throw new IllegalStateException(
+            s"${error.getMessage}. Cannot add asset",
+            error
+          )
+      }
+    }
+
+    attempt(maxUpdateAttempts)
+  }
+
+  private def publishAtomUpdate(atom: Atom): Unit = {
     val event = ContentAtomEvent(atom, EventType.Update, new Date().getTime)
     publisher.publishAtomEvent(event).recover { case NonFatal(e) => throw e }
   }

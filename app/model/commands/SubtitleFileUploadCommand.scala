@@ -6,6 +6,7 @@ import software.amazon.awssdk.services.s3.model.{
 }
 import com.gu.media.logging.Logging
 import com.gu.media.model.VideoSource
+import com.gu.media.upload.SubtitleUploadKey
 import com.gu.media.upload.model.Upload
 import com.gu.pandomainauth.model.{User => PandaUser}
 import data.DataStores
@@ -43,7 +44,12 @@ case class SubtitleFileUploadCommand(
     // remove any existing subtitle files from S3
     SubtitleUtil.deleteSubtitlesFromUserUploadBucket(upload, awsConfig)
 
-    val key = s"${awsConfig.userUploadFolder}/${upload.id}/${file.filename}"
+    val key =
+      SubtitleUploadKey(
+        awsConfig.userUploadFolder,
+        upload.id,
+        file.filename
+      ).toString
 
     val contentType = SubtitleUtil.contentTypeForFilename(file.filename)
 

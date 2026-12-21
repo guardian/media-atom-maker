@@ -1,0 +1,14 @@
+{
+  "extends": "@guardian/tsconfig/tsconfig.json",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "moduleResolution": "node10",
+    "types": ["node"]
+  },
+  "include": ["lib/**/*", "bin/**/*"],
+  "exclude": [
+    "node_modules",
+    "cdk.out",
+    "lib/**/__snapshots__/**"
+  ]
+}

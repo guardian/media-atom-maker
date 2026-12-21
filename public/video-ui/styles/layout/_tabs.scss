@@ -49,3 +49,9 @@
 .react-tabs__tab-panel {
   margin: 10px;
 }
+
+.react-tabs__tab-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}

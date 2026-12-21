@@ -25,7 +25,9 @@ case class UploadMetadata(
     startTimestamp: Long, // unix timestamp
     subtitleSource: Option[VideoSource] = None,
     subtitleVersion: Option[Long] = None,
-    hasAudio: Option[Boolean] = None
+    hasAudio: Option[Boolean] = None,
+    // Set when the file was copied from an Iconik asset rather than uploaded by a user
+    iconikSourceAssetId: Option[String] = None
 )
 
 sealed abstract class RuntimeUploadMetadata

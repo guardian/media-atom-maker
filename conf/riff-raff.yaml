@@ -39,6 +39,39 @@ deployments:
       functionNames: [pluto-message-ingestion-]
       fileName: pluto-message-ingestion.zip
 
+  lambda-upload-eu-west-1-media-service-iconik-webhook-ingestion:
+    type: aws-lambda
+    app: iconik-webhook-ingestion
+    contentDirectory: iconik-webhook-ingestion
+    parameters:
+      bucketSsmKey: /media-atom-maker/artifact.bucket
+      lookupByTags: true
+      fileName: iconik-webhook-ingestion.zip
+    actions: [uploadLambda]
+
+  cfn-eu-west-1-media-service-iconik-webhook-ingestion:
+    type: cloud-formation
+    app: iconik-webhook-ingestion
+    contentDirectory: cdk.out
+    parameters:
+      templateStagePaths:
+        CODE: IconikWebhookIngestion-euwest-1-CODE.template.json
+        PROD: IconikWebhookIngestion-euwest-1-PROD.template.json
+    dependencies:
+      - lambda-upload-eu-west-1-media-service-iconik-webhook-ingestion
+
+  lambda-update-eu-west-1-media-service-iconik-webhook-ingestion:
+    type: aws-lambda
+    app: iconik-webhook-ingestion
+    contentDirectory: iconik-webhook-ingestion
+    parameters:
+      bucketSsmKey: /media-atom-maker/artifact.bucket
+      lookupByTags: true
+      fileName: iconik-webhook-ingestion.zip
+    actions: [updateLambda]
+    dependencies:
+      - cfn-eu-west-1-media-service-iconik-webhook-ingestion
+
   media-atom-pipeline-cloudformation:
     type: cloud-formation
     app: media-atom-pipeline

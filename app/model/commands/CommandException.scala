@@ -47,6 +47,8 @@ object CommandExceptions extends Results {
     throw new CommandException(s"Failed to update atom: $err", 409)
   def AtomPublishFailed(err: String) =
     throw new CommandException(s"Failed to publish atom: $err", 500)
+  def AtomPublishForbidden(err: String) =
+    throw new CommandException(s"Failed to publish atom: $err", 403)
 
   def AtomMissingYouTubeChannel =
     throw new CommandException("Atom is missing YouTube channel", 400)
@@ -67,6 +69,7 @@ object CommandExceptions extends Results {
   // Add exceptions here as required
   def commandExceptionAsResult: PartialFunction[Throwable, Result] = {
     case CommandException(msg, 400) => BadRequest(msg)
+    case CommandException(msg, 403) => Forbidden(msg)
     case CommandException(msg, 404) => NotFound(msg)
     case CommandException(msg, 409) => Conflict(msg)
     case CommandException(msg, 500) => InternalServerError(msg)

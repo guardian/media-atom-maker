@@ -66,8 +66,10 @@ class MediaAtomMaker(context: Context)
   val sentryConfig = new SentryConfig(configuration)
 
   override lazy val httpFilters: Seq[EssentialFilter] =
-    new SentryTracingFilter(sentryConfig)(executionContext) +:
-      super.httpFilters.filterNot(_ == allowedHostsFilter)
+    Seq(
+      new SentryTracingFilter(sentryConfig)(executionContext),
+      new RequestLoggingFilter()(materializer, executionContext)
+    ) ++ super.httpFilters.filterNot(_ == allowedHostsFilter)
 
   override lazy val httpErrorHandler = new RequestLogging(
     environment,
@@ -259,12 +261,23 @@ class MediaAtomMaker(context: Context)
     controllerComponents
   )
 
+  private val iconikFileUploader = new IconikFileUploader(
+    aws,
+    stepFunctions,
+    iconikApiClient,
+    iconikCredentials
+  )
+
   private val iconikController = new IconikController(
     config,
     aws,
     hmacAuthActions,
     stores,
     iconikSyncService,
+    iconikApiClient,
+    iconikApiClient,
+    iconikCredentials,
+    iconikFileUploader,
     controllerComponents
   )
   private val iconikValidationController = new IconikValidationController(
