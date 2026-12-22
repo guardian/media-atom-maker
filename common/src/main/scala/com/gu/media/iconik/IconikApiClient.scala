@@ -21,6 +21,12 @@ trait IconikAssetClient {
       assetId: String,
       credentials: IconikCredentials
   ): Future[Either[IconikRequestFailure, Option[IconikAsset]]]
+
+  def setAssetAtomUrl(
+      assetId: String,
+      atomUrl: String,
+      credentials: IconikCredentials
+  ): Future[Either[IconikRequestFailure, Unit]]
 }
 
 trait IconikFileClient {
@@ -45,6 +51,8 @@ class IconikApiClient(
     with IconikAssetClient
     with IconikFileClient
     with IconikPublicationClient {
+  private val atomUrlMetadataViewId = "77db75ac-d2ba-11f1-95c1-aa6731a83c5b"
+
   // Lives in the separate Iconik Files API. The response is a file object whose
   // `url` is a pre-signed S3 URL.
   override def getFileDownloadUrl(
@@ -137,6 +145,53 @@ class IconikApiClient(
           )
         )
       }
+
+  override def setAssetAtomUrl(
+      assetId: String,
+      atomUrl: String,
+      credentials: IconikCredentials
+  ): Future[Either[IconikRequestFailure, Unit]] = {
+    val encodedAssetId = URLEncoder.encode(assetId, UTF_8).replace("+", "%20")
+    val metadataValues = Json.obj(
+      "metadata_values" -> Json.obj(
+        "AtomUrl" -> Json.obj(
+          "field_values" -> Json.arr(
+            Json.obj("label" -> "Atom", "value" -> atomUrl)
+          ),
+          "mode" -> "overwrite"
+        )
+      )
+    )
+
+    wsClient
+      .url(
+        s"$baseUrl/API/metadata/v1/assets/$encodedAssetId/views/$atomUrlMetadataViewId/"
+      )
+      .addQueryStringParameters("ignore_unchanged" -> "true")
+      .addHttpHeaders(
+        "App-ID" -> credentials.appId,
+        "Auth-Token" -> credentials.token,
+        "Accept" -> "application/json"
+      )
+      .put(metadataValues)
+      .map { response =>
+        if (response.status >= 200 && response.status < 300) Right(())
+        else
+          Left(
+            IconikRequestFailure(
+              s"Iconik returned HTTP ${response.status} when setting the Atom URL metadata of asset $assetId"
+            )
+          )
+      }
+      .recover { case NonFatal(error) =>
+        Left(
+          IconikRequestFailure(
+            s"Failed to set the Atom URL metadata of Iconik asset $assetId",
+            Some(error)
+          )
+        )
+      }
+  }
 
   override def getCollection(
       entityId: String,

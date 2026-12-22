@@ -31,7 +31,7 @@ import org.scalatest.matchers.should.Matchers
 import play.api.Configuration
 import play.api.libs.json.Json
 import play.api.libs.ws.WSClient
-import play.api.mvc.{AnyContent, ControllerComponents}
+import play.api.mvc.{Action, AnyContent, ControllerComponents}
 import play.api.test.{FakeRequest, Helpers}
 import play.api.test.Helpers._
 
@@ -92,6 +92,13 @@ class IconikPublicationsTest extends AnyFlatSpec with Matchers {
       lookup: Either[DynamoReadError, Option[IconikAssetAtom]] = Right(
         Some(mapping)
       )
+  ) = callEndpoint(_.getPublications("atom-1"), client, flagEnabled, lookup)
+
+  private def callEndpoint(
+      endpoint: IconikController => Action[AnyContent],
+      client: IconikPublicationClient,
+      flagEnabled: Boolean,
+      lookup: Either[DynamoReadError, Option[IconikAssetAtom]]
   ) = {
     val config = ConfigFactory.parseString(
       s"iconik.socials.intergration.enabled = $flagEnabled"
@@ -125,7 +132,7 @@ class IconikPublicationsTest extends AnyFlatSpec with Matchers {
       FakeRequest(GET, "/api/atoms/atom-1/iconik/publications")
         .withCookies(cookie)
 
-    controller.getPublications("atom-1").apply(request)
+    endpoint(controller).apply(request)
   }
 
   "getPublications" should "return the publications of the asset" in {
@@ -178,5 +185,28 @@ class IconikPublicationsTest extends AnyFlatSpec with Matchers {
 
     status(result) shouldBe BAD_GATEWAY
     (contentAsJson(result) \ "error").as[String] shouldBe "Iconik unavailable"
+  }
+
+  "getAssetOfAtom" should "return the id of the Iconik asset of the atom" in {
+    val result = callEndpoint(
+      _.getAssetOfAtom("atom-1"),
+      mock[IconikPublicationClient],
+      flagEnabled = true,
+      Right(Some(mapping))
+    )
+
+    status(result) shouldBe OK
+    contentAsJson(result) shouldBe Json.obj("id" -> mapping.assetId)
+  }
+
+  it should "return not found when the atom has no Iconik asset" in {
+    val result = callEndpoint(
+      _.getAssetOfAtom("atom-1"),
+      mock[IconikPublicationClient],
+      flagEnabled = true,
+      Right(None)
+    )
+
+    status(result) shouldBe NOT_FOUND
   }
 }

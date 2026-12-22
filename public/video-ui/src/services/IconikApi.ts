@@ -53,3 +53,24 @@ export function getIconikItemById(id: string, itemType: IconikItemType) {
     url: `/api/iconik/${itemType}/${id}`
   });
 }
+
+export function getIconikAsset(atomId: string) {
+  return apiRequest<{ id: string }>({
+    url: `/api/atoms/${encodeURIComponent(atomId)}/iconik/asset`
+  });
+}
+
+export type IconikPublication = {
+  id: string;
+  destinationType: string;
+  destinationName: string;
+  publishedAt: string;
+  status: string;
+  title?: string;
+};
+
+export function getIconikPublications(atomId: string) {
+  return apiRequest<IconikPublication[]>({
+    url: `/api/atoms/${encodeURIComponent(atomId)}/iconik/publications`
+  });
+}

@@ -176,35 +176,50 @@ class IconikController(
       }
   }
 
+  def getAssetOfAtom(atomId: String): Action[AnyContent] =
+    APIAuthAction.async {
+      socialsIntegrationFeatureSwitch {
+        withAssetOfAtom(atomId) { mapping =>
+          Future.successful(Ok(Json.obj("id" -> mapping.assetId)))
+        }
+      }
+    }
+
   def getPublications(atomId: String): Action[AnyContent] =
     APIAuthAction.async {
       socialsIntegrationFeatureSwitch {
-        stores.iconikAssetAtomStore.getByAtomId(atomId) match {
-          case Left(error) =>
-            log.error(
-              s"dynamo failure finding the iconik asset of atom $atomId: ${DynamoReadError
-                  .describe(error)}"
-            )
-            Future.successful(
-              ServiceUnavailable(errorJson("Failed to access DynamoDB"))
-            )
-          case Right(None) =>
-            Future.successful(
-              NotFound(errorJson(s"Atom $atomId has no Iconik asset"))
-            )
-          case Right(Some(mapping)) =>
-            iconikPublicationClient
-              .getPublications(mapping.assetId, iconikCredentials)
-              .map {
-                case Right(publications) => Ok(Json.toJson(publications))
-                case Left(failure) =>
-                  failure.cause.fold(log.error(failure.message))(
-                    log.error(failure.message, _)
-                  )
-                  BadGateway(errorJson(failure.message))
-              }
+        withAssetOfAtom(atomId) { mapping =>
+          iconikPublicationClient
+            .getPublications(mapping.assetId, iconikCredentials)
+            .map {
+              case Right(publications) => Ok(Json.toJson(publications))
+              case Left(failure) =>
+                failure.cause.fold(log.error(failure.message))(
+                  log.error(failure.message, _)
+                )
+                BadGateway(errorJson(failure.message))
+            }
         }
       }
+    }
+
+  private def withAssetOfAtom(
+      atomId: String
+  )(f: IconikAssetAtom => Future[Result]): Future[Result] =
+    stores.iconikAssetAtomStore.getByAtomId(atomId) match {
+      case Left(error) =>
+        log.error(
+          s"dynamo failure finding the iconik asset of atom $atomId: ${DynamoReadError
+              .describe(error)}"
+        )
+        Future.successful(
+          ServiceUnavailable(errorJson("Failed to access DynamoDB"))
+        )
+      case Right(None) =>
+        Future.successful(
+          NotFound(errorJson(s"Atom $atomId has no Iconik asset"))
+        )
+      case Right(Some(mapping)) => f(mapping)
     }
 
   def createOrUpdateFile(assetId: String): Action[AnyContent] =
@@ -230,15 +245,29 @@ class IconikController(
     APIHMACAuthAction.async { implicit req =>
       socialsIntegrationFeatureSwitch {
         withAsset(assetId) { asset =>
-          withAtom(asset, req.user) { (mapping, _) =>
-            Future.successful(
-              Ok(
-                Json.obj(
-                  "assetId" -> mapping.assetId,
-                  "atomId" -> mapping.atomId
-                )
-              )
-            )
+          withExistingOrCreatedAtom(asset, req.user) { (mapping, _) =>
+            val atomUrl =
+              s"https://${config.getString("host")}/videos/${mapping.atomId}"
+            iconikAssetClient
+              .setAssetAtomUrl(assetId, atomUrl, iconikCredentials)
+              .map {
+                case Right(_) =>
+                  Ok(
+                    Json.obj(
+                      "assetId" -> mapping.assetId,
+                      "atomId" -> mapping.atomId
+                    )
+                  )
+                case Left(failure) =>
+                  val message =
+                    s"Failed to update Atom URL for Iconik asset $assetId"
+                  failure.cause.fold(
+                    log.error(s"$message: ${failure.message}")
+                  )(log.error(message, _))
+                  BadGateway(
+                    errorJson("Failed to update Atom URL in Iconik")
+                  )
+              }
           }
         }
       }
@@ -379,7 +408,7 @@ class IconikController(
     }
 
   // Finds or claims the atom ID for the asset and makes sure the atom exists
-  private def withAtom(asset: IconikAsset, user: PandaUser)(
+  private def withExistingOrCreatedAtom(asset: IconikAsset, user: PandaUser)(
       f: (IconikAssetAtom, MediaAtom) => Future[Result]
   ): Future[Result] =
     stores.iconikAssetAtomStore
