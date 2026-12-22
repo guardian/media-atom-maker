@@ -2,6 +2,8 @@ package controllers
 
 import com.gu.atom.data.{IDConflictError, IDNotFound, PreviewDynamoDataStoreV2}
 import com.gu.atom.publish.AtomPublisher
+import com.gu.contentatom.thrift.Atom
+import com.gu.media.util.MediaAtomImplicits._
 import com.gu.media.{MediaAtomMakerPermissionsProvider, TestHelpers}
 import com.gu.media.iconik.{
   IconikAsset,
@@ -24,6 +26,7 @@ import com.gu.pandomainauth.model.{
 import com.gu.pandomainauth.service.{CryptoConf, KeyPair}
 import com.typesafe.config.ConfigFactory
 import data.DataStores
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.{any, eq => eqTo}
 import org.mockito.MockitoSugar.{
   mock,
@@ -295,6 +298,51 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
     status(f.callAtom) shouldBe OK
     verify(f.preview).createAtom(any())
     verify(f.assetClient).setAssetAtomUrl(asset.id, atomUrl, f.credentials)
+  }
+
+  it should "create the atom with the zype title and description of the asset" in {
+    val f = new Fixture()
+    val withMetadata = asset.copy(metadata =
+      Map(
+        "zype_title" -> List("Zype title"),
+        "zype_description" -> List("Zype description")
+      )
+    )
+    when(f.assetClient.getAsset(asset.id, f.credentials))
+      .thenReturn(Future.successful(Right(Some(withMetadata))))
+    when(f.mappings.getOrClaim(eqTo(asset.id), any[String]))
+      .thenReturn(Right(mapping))
+    when(f.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
+    when(f.preview.createAtom(any())).thenReturn(Right(atom.asThrift))
+    when(f.previewPublisher.publishAtomEvent(any())).thenReturn(Success(()))
+    when(f.assetClient.setAssetAtomUrl(eqTo(asset.id), any[String], any()))
+      .thenReturn(Future.successful(Right(())))
+
+    status(f.callAtom) shouldBe OK
+
+    val created = ArgumentCaptor.forClass(classOf[Atom])
+    verify(f.preview).createAtom(created.capture())
+    val media = created.getValue.tdata
+    media.title shouldBe "Zype title"
+    media.description shouldBe Some("Zype description")
+  }
+
+  it should "fall back to the asset title when it has no zype metadata" in {
+    val f = new Fixture()
+    when(f.mappings.getOrClaim(eqTo(asset.id), any[String]))
+      .thenReturn(Right(mapping))
+    when(f.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
+    when(f.preview.createAtom(any())).thenReturn(Right(atom.asThrift))
+    when(f.previewPublisher.publishAtomEvent(any())).thenReturn(Success(()))
+    when(f.assetClient.setAssetAtomUrl(eqTo(asset.id), any[String], any()))
+      .thenReturn(Future.successful(Right(())))
+
+    status(f.callAtom) shouldBe OK
+
+    val created = ArgumentCaptor.forClass(classOf[Atom])
+    verify(f.preview).createAtom(created.capture())
+    created.getValue.tdata.title shouldBe asset.title
+    created.getValue.tdata.description shouldBe None
   }
 
   it should "return an error and retry the Iconik update for an existing atom" in {

@@ -102,6 +102,9 @@ class IconikApiClientTest extends AnyFlatSpec with Matchers {
             "id" -> "asset-1",
             "title" -> "clip.mp4",
             "in_collections" -> Json.arr("c1", "c2"),
+            "metadata" -> Json.obj(
+              "zype_title" -> Json.arr("Zype title")
+            ),
             "files" -> Json.arr(
               Json.obj(
                 "id" -> "file-1",
@@ -124,6 +127,9 @@ class IconikApiClientTest extends AnyFlatSpec with Matchers {
           IconikAsset(
             "asset-1",
             "clip.mp4",
+            metadata = Map(
+              "zype_title" -> List("Zype title")
+            ),
             files = List(
               IconikFile(
                 "file-1",

@@ -39,6 +39,7 @@ case class CreateAtomFromIconikAssetCommand(
     assetId: String,
     atomId: String,
     title: String,
+    description: Option[String],
     override val stores: DataStores,
     user: PandaUser
 ) extends Command
@@ -77,7 +78,7 @@ case class CreateAtomFromIconikAssetCommand(
           source = None,
           posterImage = None,
           duration = None,
-          description = None,
+          description = description,
           metadata = Some(
             ThriftMetadata(
               categoryId = None,
