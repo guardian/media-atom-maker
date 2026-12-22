@@ -41,7 +41,8 @@ import java.util.UUID.randomUUID
 import util.{
   AWSConfig,
   IconikFileUploader,
-  IconikSocialsIntegrationFeatureSwitch
+  IconikSocialsIntegrationFeatureSwitch,
+  IconikThumbnailUploader
 }
 import views.html.helper.CSRF
 
@@ -55,6 +56,7 @@ class IconikController(
     iconikPublicationClient: IconikPublicationClient,
     iconikCredentials: IconikCredentials,
     uploader: IconikFileUploader,
+    thumbnailUploader: IconikThumbnailUploader,
     val controllerComponents: ControllerComponents
 ) extends BaseController
     with UnpackedDataStores
@@ -234,7 +236,7 @@ class IconikController(
                   ServiceUnavailable(errorJson("No closed file to upload"))
                 )
               case Some(file) =>
-                uploadFile(atom, assetId, file, req.user.email)
+                uploadFile(atom, asset, file, req.user)
             }
           }
         }
@@ -275,10 +277,11 @@ class IconikController(
 
   private def uploadFile(
       atom: MediaAtom,
-      assetId: String,
+      asset: IconikAsset,
       file: IconikFile,
-      userEmail: String
-  ): Future[Result] =
+      user: PandaUser
+  ): Future[Result] = {
+    val assetId = asset.id
     stores.iconikAssetAtomStore.claimFileUpload(assetId, file.id) match {
       case Left(error) =>
         log.error(
@@ -293,15 +296,17 @@ class IconikController(
         )
         Future.successful(Ok(Json.obj("status" -> "file already uploaded")))
       case Right(true) =>
-        startUpload(atom, assetId, file, userEmail)
+        startUpload(atom, asset, file, user)
     }
+  }
 
   private def startUpload(
       atom: MediaAtom,
-      assetId: String,
+      asset: IconikAsset,
       file: IconikFile,
-      userEmail: String
+      user: PandaUser
   ): Future[Result] = {
+    val assetId = asset.id
     def release(): Unit =
       stores.iconikAssetAtomStore
         .releaseFileUpload(assetId, file.id)
@@ -313,13 +318,14 @@ class IconikController(
         )
 
     uploader
-      .start(atom, assetId, file, userEmail)
+      .start(atom, assetId, file, user.email)
       .map {
         case Left(error) =>
           release()
           BadGateway(errorJson(error))
 
         case Right(started) =>
+          thumbnailUploader.start(atom, asset, user)
           stores.iconikAssetAtomStore
             .recordUploadId(assetId, file.id, started.uploadId)
             .left

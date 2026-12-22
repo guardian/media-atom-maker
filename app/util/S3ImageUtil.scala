@@ -35,19 +35,25 @@ class S3ImageUtil(awsConfig: AWSConfig) extends Logging {
     imageUrl match {
 
       case s3Url(httpOrigin, s3Key) =>
-        val s3ImageAsset = getS3ImageAsset(s3Bucket, s3Key, httpOrigin)
-        s3ImageAsset.map { asset =>
-          Image(
-            assets = List(asset),
-            master = Some(asset),
-            mediaId = "",
-            source = None
-          )
-        }
+        getS3Image(s3Bucket, s3Key, httpOrigin)
 
       case _ => None
     }
   }
+
+  def getS3Image(
+      s3Bucket: String,
+      s3Key: String,
+      httpOrigin: String
+  ): Option[Image] =
+    getS3ImageAsset(s3Bucket, s3Key, httpOrigin).map { asset =>
+      Image(
+        assets = List(asset),
+        master = Some(asset),
+        mediaId = "",
+        source = None
+      )
+    }
 
   /** creates an ImageAsset for an image file stored in S3 that is available to
     * the web via a guardian host e.g. https://uploads.guim.co.uk/{image-key}

@@ -3,7 +3,7 @@ package controllers
 import com.gu.media.MediaAtomMakerPermissionsProvider
 import data.DataStores
 import org.scanamo.DynamoReadError
-import util.{AWSConfig, IconikFileUploader}
+import util.{AWSConfig, IconikFileUploader, IconikThumbnailUploader}
 import com.gu.media.iconik.{
   IconikAssetAtom,
   IconikAssetAtomStore,
@@ -117,6 +117,7 @@ class IconikPublicationsTest extends AnyFlatSpec with Matchers {
       client,
       credentials,
       mock[IconikFileUploader],
+      mock[IconikThumbnailUploader],
       controllerComponents
     )
     val cookie = authActions.generateCookie(

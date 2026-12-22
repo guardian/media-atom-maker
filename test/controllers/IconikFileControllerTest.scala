@@ -44,7 +44,13 @@ import play.api.libs.ws.WSClient
 import play.api.mvc.ControllerComponents
 import play.api.test.{FakeRequest, Helpers}
 import play.api.test.Helpers._
-import util.{AWSConfig, IconikFileUploader, StartedIconikUpload}
+import com.gu.pandomainauth.model.{User => PandaUser}
+import util.{
+  AWSConfig,
+  IconikFileUploader,
+  IconikThumbnailUploader,
+  StartedIconikUpload
+}
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.KeyPairGenerator
@@ -75,6 +81,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
     val mappings = mock[IconikAssetAtomStore]
     val assetClient = mock[IconikAssetClient]
     val uploader = mock[IconikFileUploader]
+    val thumbnailUploader = mock[IconikThumbnailUploader]
     val credentials = IconikCredentials("test-app-id", "test-token")
     val settings = mock[PanDomainAuthSettingsRefresher]
     val keys = KeyPairGenerator.getInstance("RSA").generateKeyPair()
@@ -133,6 +140,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
       mock[IconikPublicationClient],
       credentials,
       uploader,
+      thumbnailUploader,
       components
     )
 
@@ -183,6 +191,11 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
       eqTo(file),
       any[String]
     )(any[ExecutionContext])
+    verify(f.thumbnailUploader).start(
+      any[MediaAtom],
+      eqTo(asset),
+      any[PandaUser]
+    )
   }
 
   it should "release the claim when starting the upload fails" in {
@@ -193,6 +206,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
 
     status(f.call) shouldBe BAD_GATEWAY
     verify(f.mappings).releaseFileUpload(asset.id, file.id)
+    verifyZeroInteractions(f.thumbnailUploader)
     verify(f.mappings, never).recordUploadId(
       any[String],
       any[String],
