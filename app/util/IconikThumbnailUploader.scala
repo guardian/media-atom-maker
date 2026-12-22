@@ -16,6 +16,7 @@ import java.net.http.{HttpClient, HttpRequest}
 import java.time.Instant
 import java.util.concurrent.{Executors, ThreadFactory}
 import scala.concurrent.{ExecutionContext, Future, blocking}
+import scala.util.Failure
 
 // Copies the thumbnail of an Iconik asset into the MediaConvert destination
 // bucket, so it is served from the same host as the atom's videos, and sets it
@@ -48,16 +49,23 @@ class IconikThumbnailUploader(
       })
     )
 
-  def start(atom: MediaAtom, asset: IconikAsset, user: PandaUser): Unit =
+  // The result is for tests; callers don't need to wait for it, and failures
+  // are logged here
+  def start(
+      atom: MediaAtom,
+      asset: IconikAsset,
+      user: PandaUser
+  ): Future[Unit] =
     asset.thumbnailKeyframe match {
       case None =>
         log.info(
           s"Iconik asset ${asset.id} has no keyframe to use as thumbnail"
         )
+        Future.successful(())
       case Some(keyframe) =>
         Future(blocking(copyToAtom(atom, asset.id, keyframe, user)))(
           executionContext
-        ).failed.foreach { error =>
+        ).andThen { case Failure(error) =>
           log.error(
             s"Failed to set thumbnail of atom ${atom.id} from keyframe ${keyframe.id} of Iconik asset ${asset.id}",
             error
@@ -65,14 +73,9 @@ class IconikThumbnailUploader(
         }(executionContext)
     }
 
-  private def copyToAtom(
-      atom: MediaAtom,
-      assetId: String,
-      keyframe: IconikKeyframe,
-      user: PandaUser
-  ): Unit = {
+  protected def downloadFromIconik(url: String): Array[Byte] = {
     val response = httpClient.send(
-      HttpRequest.newBuilder(URI.create(keyframe.url.get)).GET().build(),
+      HttpRequest.newBuilder(URI.create(url)).GET().build(),
       BodyHandlers.ofByteArray()
     )
     if (response.statusCode() != 200) {
@@ -80,6 +83,33 @@ class IconikThumbnailUploader(
         s"Iconik keyframe URL returned HTTP ${response.statusCode()}"
       )
     }
+    response.body()
+  }
+
+  protected def loadAtom(atomId: String): MediaAtom = {
+    val thriftAtom = stores.preview.getAtom(atomId) match {
+      case Right(found) => found
+      case Left(error) =>
+        throw new IllegalStateException(
+          s"Could not load atom $atomId: ${error.msg}"
+        )
+    }
+    MediaAtom.fromThrift(
+      thriftAtom,
+      stores.mediaAtomPublishSettingsStore.get(atomId)
+    )
+  }
+
+  protected def updateAtom(atom: MediaAtom, user: PandaUser): Unit =
+    UpdateAtomCommand(atom.id, atom, stores, user, awsConfig).process()
+
+  private def copyToAtom(
+      atom: MediaAtom,
+      assetId: String,
+      keyframe: IconikKeyframe,
+      user: PandaUser
+  ): Unit = {
+    val bytes = downloadFromIconik(keyframe.url.get)
 
     // The key must keep the date path and the marker
     val key = TranscoderOutputKey(
@@ -96,7 +126,7 @@ class IconikThumbnailUploader(
         .key(key)
         .contentType("image/jpeg")
         .build(),
-      RequestBody.fromBytes(response.body())
+      RequestBody.fromBytes(bytes)
     )
 
     val image = imageUtil
@@ -107,24 +137,8 @@ class IconikThumbnailUploader(
         )
       )
 
-    val thriftAtom = stores.preview.getAtom(atom.id) match {
-      case Right(found) => found
-      case Left(error) =>
-        throw new IllegalStateException(
-          s"Could not load atom ${atom.id}: ${error.msg}"
-        )
-    }
-    val latest = MediaAtom.fromThrift(
-      thriftAtom,
-      stores.mediaAtomPublishSettingsStore.get(atom.id)
-    )
-    UpdateAtomCommand(
-      atom.id,
-      latest.copy(posterImage = Some(image)),
-      stores,
-      user,
-      awsConfig
-    ).process()
+    // Read the atom again so changes made since the upload started are kept
+    updateAtom(loadAtom(atom.id).copy(posterImage = Some(image)), user)
 
     log.info(
       s"Set thumbnail of atom ${atom.id} to $key from keyframe ${keyframe.id} of Iconik asset $assetId"
