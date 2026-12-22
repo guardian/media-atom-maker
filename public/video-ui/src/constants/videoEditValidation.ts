@@ -6,6 +6,7 @@ export const fieldLengths = {
     charMax: 2000
   },
   credits: {
+    max: 1000,
     charMax: 5000
   },
   trail: {
