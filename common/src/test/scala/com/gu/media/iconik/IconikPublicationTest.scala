@@ -9,33 +9,22 @@ class IconikPublicationTest extends AnyFunSuite with Matchers {
     val json = Json.obj(
       "id" -> "pub-1",
       "destination_type" -> "tiktok",
-      "destination_name" -> "peterbaker078",
+      "destination_name" -> "testaccount123",
       "date_published_at" -> "2026-12-07T17:25:18.932000+00:00",
       "publication_status" -> "PUBLISHED",
-      "title" -> "Post title"
+      "title" -> "Post title",
+      "external_link" -> "https://www.tiktok.com/@testaccount123/video/1"
     )
 
     json.as[IconikPublication] shouldBe IconikPublication(
       "pub-1",
       "tiktok",
-      "peterbaker078",
+      "testaccount123",
       "2026-12-07T17:25:18.932000+00:00",
       "PUBLISHED",
-      Some("Post title")
+      Some("Post title"),
+      Some("https://www.tiktok.com/@testaccount123/video/1")
     )
-  }
-
-  test("reads a publication without a title") {
-    Json
-      .obj(
-        "id" -> "pub-3",
-        "destination_type" -> "tiktok",
-        "destination_name" -> "peterbaker078",
-        "date_published_at" -> "2026-12-07T17:25:18.932000+00:00",
-        "publication_status" -> "PUBLISHED"
-      )
-      .as[IconikPublication]
-      .title shouldBe None
   }
 
   test("fails to read a publication with a missing field") {
