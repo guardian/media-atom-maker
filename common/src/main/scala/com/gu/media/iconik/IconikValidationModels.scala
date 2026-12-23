@@ -2,6 +2,8 @@ package com.gu.media.iconik
 
 import play.api.libs.json._
 
+import java.time.{Instant, LocalDateTime, OffsetDateTime, ZoneOffset}
+
 import scala.util.{Failure, Success, Try}
 
 case class IconikCredentials(appId: String, token: String)
@@ -113,6 +115,30 @@ object IconikKeyframe {
   }
 }
 
+object IconikTimestamp {
+  def parse(value: String): Option[Instant] =
+    Try(OffsetDateTime.parse(value).toInstant).toOption
+      .orElse(
+        Try(LocalDateTime.parse(value).toInstant(ZoneOffset.UTC)).toOption
+      )
+}
+
+case class IconikAssetVersion(id: String, dateCreated: Instant)
+
+object IconikAssetVersion {
+  implicit val reads: Reads[IconikAssetVersion] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      dateCreated <- (json \ "date_created").validate[String].flatMap { s =>
+        IconikTimestamp
+          .parse(s)
+          .map(JsSuccess(_))
+          .getOrElse(JsError(s"invalid date_created: $s"))
+      }
+    } yield IconikAssetVersion(id, dateCreated)
+  }
+}
+
 case class IconikAsset(
     id: String,
     title: String,
@@ -120,8 +146,16 @@ case class IconikAsset(
     metadata: Map[String, List[String]] = Map.empty,
     keyframes: List[IconikKeyframe] = Nil,
     customPoster: Option[String] = None,
-    customKeyframe: Option[String] = None
+    customKeyframe: Option[String] = None,
+    versions: List[IconikAssetVersion] = Nil
 ) {
+  // Iconik always publishes the latest version, but the publish event doesn't send
+  // a version id, so unfortunately we have to resort to comparing timestamps.
+  def versionPublishedAt(publishedAt: Instant): Option[IconikAssetVersion] =
+    versions
+      .filter(!_.dateCreated.isAfter(publishedAt))
+      .maxByOption(_.dateCreated)
+
   def metadataValue(field: String): Option[String] =
     metadata.getOrElse(field, Nil).map(_.trim).find(_.nonEmpty)
 
@@ -167,6 +201,9 @@ object IconikAsset {
         .map(_.getOrElse(Nil))
       customPoster <- (json \ "custom_poster").validateOpt[String]
       customKeyframe <- (json \ "custom_keyframe").validateOpt[String]
+      versions <- (json \ "versions")
+        .validateOpt[List[IconikAssetVersion]]
+        .map(_.getOrElse(Nil))
     } yield IconikAsset(
       id,
       title,
@@ -174,7 +211,8 @@ object IconikAsset {
       metadata,
       keyframes,
       customPoster,
-      customKeyframe
+      customKeyframe,
+      versions
     )
   }
 }
