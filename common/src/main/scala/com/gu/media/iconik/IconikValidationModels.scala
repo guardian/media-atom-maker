@@ -125,9 +125,10 @@ case class IconikAsset(
   def metadataValue(field: String): Option[String] =
     metadata.getOrElse(field, Nil).map(_.trim).find(_.nonEmpty)
 
-  // The keyframe to use as the thumbnail: the asset's custom poster, then its
-  // custom keyframe, then its largest default keyframe. Only closed keyframes
-  // are used, as others are still being generated.
+  // The keyframe to use as the thumbnail:
+  // 1. The asset's custom poster
+  // 2. The asset's custom keyframe
+  // 3. The asset's largest default keyframe with CLOSED status
   def thumbnailKeyframe: Option[IconikKeyframe] = {
     def customKeyframeWithId(id: Option[String]) =
       id.flatMap(keyframeId =>

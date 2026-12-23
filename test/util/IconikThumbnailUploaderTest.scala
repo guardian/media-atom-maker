@@ -9,6 +9,7 @@ import org.mockito.ArgumentMatchers.{any, eq => eqTo}
 import org.mockito.MockitoSugar.{mock, never, verify, when}
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import org.scalatest.EitherValues
 import org.scalatest.concurrent.ScalaFutures
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.services.s3.S3Client
@@ -17,7 +18,8 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest
 class IconikThumbnailUploaderTest
     extends AnyFlatSpec
     with Matchers
-    with ScalaFutures {
+    with ScalaFutures
+    with EitherValues {
   private val user = User("Test", "Editor", "test.editor@guardian.co.uk", None)
   private val atom: MediaAtom =
     TestHelpers.emptyAppMediaAtom.copy(id = "atom-1", title = "My video")
@@ -61,13 +63,16 @@ class IconikThumbnailUploaderTest
       mock[DataStores],
       imageUtil
     ) {
-      override protected def downloadFromIconik(url: String): Array[Byte] = {
+      override protected def downloadFromIconik(
+          url: String
+      ): Either[String, Array[Byte]] = {
         downloaded = downloaded :+ url
-        if (downloadFails) throw new IllegalStateException("HTTP 403")
-        Array[Byte](1, 2, 3)
+        if (downloadFails) Left("HTTP 403") else Right(Array[Byte](1, 2, 3))
       }
-      override protected def loadAtom(atomId: String): MediaAtom =
-        atom.copy(description = Some("edited meanwhile"))
+      override protected def loadAtom(
+          atomId: String
+      ): Either[String, MediaAtom] =
+        Right(atom.copy(description = Some("edited meanwhile")))
       override protected def updateAtom(
           atom: MediaAtom,
           user: User
@@ -78,7 +83,7 @@ class IconikThumbnailUploaderTest
   "start" should "copy the keyframe to the bucket and set it as the atom's thumbnail" in {
     val f = new Fixture()
 
-    f.uploader.start(atom, asset, user).futureValue
+    f.uploader.start(atom, asset, user).futureValue shouldBe Right(())
 
     f.downloaded shouldBe List("https://iconik.example/keyframe-1.jpg")
 
@@ -101,19 +106,38 @@ class IconikThumbnailUploaderTest
   it should "do nothing when the asset has no usable keyframe" in {
     val f = new Fixture()
 
-    f.uploader.start(atom, asset.copy(keyframes = Nil), user).futureValue
+    f.uploader
+      .start(atom, asset.copy(keyframes = Nil), user)
+      .futureValue shouldBe Left("The Iconik asset has no usable keyframe")
 
     f.downloaded shouldBe Nil
     f.updated shouldBe Nil
     verify(f.s3Client, never).putObject(any[PutObjectRequest], any[RequestBody])
   }
 
-  it should "leave the atom alone and fail the future when the download fails" in {
+  it should "return a Left and leave the atom alone when the S3 write fails" in {
+    val f = new Fixture()
+    when(f.s3Client.putObject(any[PutObjectRequest], any[RequestBody]))
+      .thenThrow(new IllegalStateException("access denied"))
+
+    f.uploader
+      .start(atom, asset, user)
+      .futureValue
+      .left
+      .value should include("access denied")
+
+    f.updated shouldBe Nil
+    verify(f.imageUtil, never).getS3Image(
+      any[String],
+      any[String],
+      any[String]
+    )
+  }
+
+  it should "leave the atom alone and return a Left when the download fails" in {
     val f = new Fixture(downloadFails = true)
 
-    f.uploader.start(atom, asset, user).failed.futureValue shouldBe a[
-      IllegalStateException
-    ]
+    f.uploader.start(atom, asset, user).futureValue shouldBe Left("HTTP 403")
 
     f.updated shouldBe Nil
     verify(f.s3Client, never).putObject(any[PutObjectRequest], any[RequestBody])

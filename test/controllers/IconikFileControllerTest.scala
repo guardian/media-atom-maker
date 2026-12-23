@@ -40,6 +40,7 @@ import org.scanamo.{DynamoReadError, MissingProperty}
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import play.api.Configuration
+import play.api.libs.json.Json
 import play.api.libs.ws.WSClient
 import play.api.mvc.ControllerComponents
 import play.api.test.{FakeRequest, Helpers}
@@ -179,10 +180,13 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
     )
     when(f.mappings.recordUploadId(asset.id, file.id, "upload-1"))
       .thenReturn(Right(()))
+    when(f.thumbnailUploader.start(any[MediaAtom], eqTo(asset), any[PandaUser]))
+      .thenReturn(Future.successful(Right(())))
 
     val first = f.call
     status(first) shouldBe ACCEPTED
     (contentAsJson(first) \ "atomId").as[String] shouldBe mapping.atomId
+    (contentAsJson(first) \ "thumbnail" \ "uploaded").as[Boolean] shouldBe true
     status(f.call) shouldBe OK
     verify(f.mappings).recordUploadId(asset.id, file.id, "upload-1")
     verify(f.uploader).start(
@@ -196,6 +200,26 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
       eqTo(asset),
       any[PandaUser]
     )
+  }
+
+  it should "report a thumbnail failure without failing the upload" in {
+    val f = new Fixture()
+    when(f.mappings.claimFileUpload(asset.id, file.id)).thenReturn(Right(true))
+    when(f.upload).thenReturn(
+      Future.successful(
+        Right(StartedIconikUpload("upload-1", 1L, file.name, file.size))
+      )
+    )
+    when(f.mappings.recordUploadId(asset.id, file.id, "upload-1"))
+      .thenReturn(Right(()))
+    when(f.thumbnailUploader.start(any[MediaAtom], eqTo(asset), any[PandaUser]))
+      .thenReturn(Future.successful(Left("HTTP 403")))
+
+    val result = f.call
+    status(result) shouldBe ACCEPTED
+    (contentAsJson(result) \ "uploadId").as[String] shouldBe "upload-1"
+    (contentAsJson(result) \ "thumbnail").get shouldBe
+      Json.obj("uploaded" -> false, "error" -> "HTTP 403")
   }
 
   it should "release the claim when starting the upload fails" in {

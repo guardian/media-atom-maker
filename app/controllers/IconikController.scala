@@ -319,13 +319,12 @@ class IconikController(
 
     uploader
       .start(atom, assetId, file, user.email)
-      .map {
+      .flatMap {
         case Left(error) =>
           release()
-          BadGateway(errorJson(error))
+          Future.successful(BadGateway(errorJson(error)))
 
         case Right(started) =>
-          thumbnailUploader.start(atom, asset, user)
           stores.iconikAssetAtomStore
             .recordUploadId(assetId, file.id, started.uploadId)
             .left
@@ -334,15 +333,23 @@ class IconikController(
                 s"failed to record upload ${started.uploadId} for iconik asset $assetId: $error"
               )
             )
-          Accepted(
-            Json.obj(
-              "atomId" -> atom.id,
-              "uploadId" -> started.uploadId,
-              "version" -> started.version,
-              "filename" -> started.filename,
-              "size" -> started.size
+          // The video keeps copying in the background while the thumbnail is
+          // copied. A thumbnail failure is reported but doesn't fail the upload.
+          thumbnailUploader.start(atom, asset, user).map { thumbnail =>
+            Accepted(
+              Json.obj(
+                "atomId" -> atom.id,
+                "uploadId" -> started.uploadId,
+                "version" -> started.version,
+                "filename" -> started.filename,
+                "size" -> started.size,
+                "thumbnail" -> thumbnail.fold(
+                  error => Json.obj("uploaded" -> false, "error" -> error),
+                  _ => Json.obj("uploaded" -> true)
+                )
+              )
             )
-          )
+          }
       }
       .recover { case NonFatal(error) =>
         log.error(s"failed to start upload for iconik asset $assetId", error)
