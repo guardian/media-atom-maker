@@ -7,20 +7,30 @@ import FieldNotification from '../../constants/FieldNotification';
 import { fieldsWithHtml } from '../../constants/fieldsWithHtml';
 import RequiredForComposer from '../../constants/requiredForComposer';
 import RequiredForDefaultVideo from '../../constants/requiredForDefaultVideo';
+import type { Get, Paths } from 'type-fest';
 import { ManagedFieldInjectedProps, WithNotification } from './types';
 
-type Props<Value> = {
-  fieldLocation: string;
+type FieldPathOf<Data extends object> = Extract<
+  Paths<Data, { maxRecursionDepth: 5 }>,
+  string
+>;
+
+type Props<
+  Data extends object,
+  FieldPath extends FieldPathOf<Data>,
+  Value = Get<Data, FieldPath>
+> = {
+  fieldLocation: FieldPath;
   name: string;
   children?: React.ReactNode;
   // Injected by ManagedForm / ManagedSection
-  data?: object;
-  updateData?: (data: object) => Promise<unknown>;
+  data?: Data;
+  updateData?: (data: Data) => Promise<unknown>;
   updateFormErrors?: (
     notification: FieldNotification | null,
-    fieldLocation: string
+    fieldLocation: FieldPath
   ) => void;
-  updateWarnings?: (hasWarning: boolean, fieldLocation: string) => void;
+  updateWarnings?: (hasWarning: boolean, fieldLocation: FieldPath) => void;
   editable?: boolean;
   // Passed at the call site
   customValidation?: (
@@ -44,10 +54,11 @@ type State = {
   touched: boolean;
 };
 
-export class ManagedField<Value = unknown> extends React.Component<
-  Props<Value>,
-  State
-> {
+export class ManagedField<
+  Data extends object = Record<string, unknown>,
+  FieldPath extends FieldPathOf<Data> = FieldPathOf<Data>,
+  Value = Get<Data, FieldPath>
+> extends React.Component<Props<Data, FieldPath, Value>, State> {
   placeholder = '';
 
   state: State = {
@@ -57,9 +68,7 @@ export class ManagedField<Value = unknown> extends React.Component<
 
   componentDidMount() {
     const value = this.props.data
-      ? (this.props.data as Record<string, Value | undefined>)[
-          this.props.fieldLocation
-        ]
+      ? (_get(this.props.fieldLocation, this.props.data) as Value | undefined)
       : null;
     this.checkErrorsAndWarnings(value);
 
@@ -139,7 +148,7 @@ export class ManagedField<Value = unknown> extends React.Component<
         _set(
           this.props.fieldLocation,
           newValue === '' ? null : newValue,
-          this.props.data ?? {}
+          this.props.data ?? ({} as Data)
         )
       )
       .then(() => {
