@@ -88,7 +88,15 @@ object IconikFile {
     files.find(_.status.contains("CLOSED"))
 }
 
-case class IconikAsset(id: String, title: String, files: List[IconikFile] = Nil)
+case class IconikAsset(
+    id: String,
+    title: String,
+    files: List[IconikFile] = Nil,
+    metadata: Map[String, List[String]] = Map.empty
+) {
+  def metadataValue(field: String): Option[String] =
+    metadata.getOrElse(field, Nil).map(_.trim).find(_.nonEmpty)
+}
 
 object IconikAsset {
   implicit val reads: Reads[IconikAsset] = Reads { json =>
@@ -98,7 +106,16 @@ object IconikAsset {
       files <- (json \ "files")
         .validateOpt[List[IconikFile]]
         .map(_.getOrElse(Nil))
-    } yield IconikAsset(id, title, files)
+      metadata <- (json \ "metadata")
+        .validateOpt[Map[String, JsValue]]
+        .map(_.getOrElse(Map.empty).map { case (field, value) =>
+          field -> (value match {
+            case JsArray(values) =>
+              values.collect { case JsString(v) => v }.toList
+            case _ => Nil
+          })
+        })
+    } yield IconikAsset(id, title, files, metadata)
   }
 }
 

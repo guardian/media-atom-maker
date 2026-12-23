@@ -429,7 +429,8 @@ class IconikController(
               CreateAtomFromIconikAssetCommand(
                 asset.id,
                 mapping.atomId,
-                asset.title,
+                asset.metadataValue("zype_title").getOrElse(asset.title),
+                asset.metadataValue("zype_description"),
                 stores,
                 user
               ).process()
