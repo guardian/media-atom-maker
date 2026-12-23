@@ -40,11 +40,18 @@ import org.scanamo.{DynamoReadError, MissingProperty}
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import play.api.Configuration
+import play.api.libs.json.Json
 import play.api.libs.ws.WSClient
 import play.api.mvc.ControllerComponents
 import play.api.test.{FakeRequest, Helpers}
 import play.api.test.Helpers._
-import util.{AWSConfig, IconikFileUploader, StartedIconikUpload}
+import com.gu.pandomainauth.model.{User => PandaUser}
+import util.{
+  AWSConfig,
+  IconikFileUploader,
+  IconikThumbnailUploader,
+  StartedIconikUpload
+}
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.KeyPairGenerator
@@ -75,6 +82,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
     val mappings = mock[IconikAssetAtomStore]
     val assetClient = mock[IconikAssetClient]
     val uploader = mock[IconikFileUploader]
+    val thumbnailUploader = mock[IconikThumbnailUploader]
     val credentials = IconikCredentials("test-app-id", "test-token")
     val settings = mock[PanDomainAuthSettingsRefresher]
     val keys = KeyPairGenerator.getInstance("RSA").generateKeyPair()
@@ -133,6 +141,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
       mock[IconikPublicationClient],
       credentials,
       uploader,
+      thumbnailUploader,
       components
     )
 
@@ -171,10 +180,13 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
     )
     when(f.mappings.recordUploadId(asset.id, file.id, "upload-1"))
       .thenReturn(Right(()))
+    when(f.thumbnailUploader.start(any[MediaAtom], eqTo(asset), any[PandaUser]))
+      .thenReturn(Future.successful(Right(())))
 
     val first = f.call
     status(first) shouldBe ACCEPTED
     (contentAsJson(first) \ "atomId").as[String] shouldBe mapping.atomId
+    (contentAsJson(first) \ "thumbnail" \ "uploaded").as[Boolean] shouldBe true
     status(f.call) shouldBe OK
     verify(f.mappings).recordUploadId(asset.id, file.id, "upload-1")
     verify(f.uploader).start(
@@ -183,6 +195,31 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
       eqTo(file),
       any[String]
     )(any[ExecutionContext])
+    verify(f.thumbnailUploader).start(
+      any[MediaAtom],
+      eqTo(asset),
+      any[PandaUser]
+    )
+  }
+
+  it should "report a thumbnail failure without failing the upload" in {
+    val f = new Fixture()
+    when(f.mappings.claimFileUpload(asset.id, file.id)).thenReturn(Right(true))
+    when(f.upload).thenReturn(
+      Future.successful(
+        Right(StartedIconikUpload("upload-1", 1L, file.name, file.size))
+      )
+    )
+    when(f.mappings.recordUploadId(asset.id, file.id, "upload-1"))
+      .thenReturn(Right(()))
+    when(f.thumbnailUploader.start(any[MediaAtom], eqTo(asset), any[PandaUser]))
+      .thenReturn(Future.successful(Left("HTTP 403")))
+
+    val result = f.call
+    status(result) shouldBe ACCEPTED
+    (contentAsJson(result) \ "uploadId").as[String] shouldBe "upload-1"
+    (contentAsJson(result) \ "thumbnail").get shouldBe
+      Json.obj("uploaded" -> false, "error" -> "HTTP 403")
   }
 
   it should "release the claim when starting the upload fails" in {
@@ -193,6 +230,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
 
     status(f.call) shouldBe BAD_GATEWAY
     verify(f.mappings).releaseFileUpload(asset.id, file.id)
+    verifyZeroInteractions(f.thumbnailUploader)
     verify(f.mappings, never).recordUploadId(
       any[String],
       any[String],

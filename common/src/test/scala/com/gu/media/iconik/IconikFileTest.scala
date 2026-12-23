@@ -22,4 +22,57 @@ class IconikFileTest extends AnyFunSuite with Matchers {
 
     IconikFile.selectSourceFile(files) shouldBe None
   }
+
+  private def keyframe(
+      id: String,
+      width: Int,
+      height: Int,
+      status: String = "CLOSED",
+      keyframeType: String = "KEYFRAME"
+  ) =
+    IconikKeyframe(
+      id,
+      keyframeType,
+      Some(status),
+      Some(width),
+      Some(height),
+      Some(s"https://iconik.example/$id.jpg")
+    )
+
+  private val keyframes = List(
+    keyframe("small", 320, 180),
+    keyframe("large", 960, 540),
+    keyframe("not-closed", 1920, 1080, status = "AWAITED"),
+    keyframe("map", 3200, 1800, keyframeType = "KEYFRAME_MAP"),
+    keyframe("custom-keyframe", 376, 672),
+    keyframe("custom-poster", 1280, 720, keyframeType = "POSTER")
+  )
+
+  private def asset(poster: Option[String], custom: Option[String]) =
+    IconikAsset(
+      "asset",
+      "Asset",
+      keyframes = keyframes,
+      customPoster = poster,
+      customKeyframe = custom
+    )
+
+  test("thumbnail is the custom poster, over the custom keyframe") {
+    asset(Some("custom-poster"), Some("custom-keyframe")).thumbnailKeyframe
+      .map(_.id) shouldBe Some("custom-poster")
+  }
+
+  test("thumbnail is the custom keyframe when there is no custom poster") {
+    asset(None, Some("custom-keyframe")).thumbnailKeyframe
+      .map(_.id) shouldBe Some("custom-keyframe")
+  }
+
+  test("thumbnail is the largest closed default keyframe otherwise") {
+    asset(None, None).thumbnailKeyframe.map(_.id) shouldBe Some("large")
+  }
+
+  test("thumbnail skips a custom keyframe that is not usable") {
+    asset(Some("missing"), Some("not-closed")).thumbnailKeyframe
+      .map(_.id) shouldBe Some("large")
+  }
 }

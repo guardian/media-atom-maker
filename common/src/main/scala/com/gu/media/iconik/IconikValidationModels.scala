@@ -88,14 +88,61 @@ object IconikFile {
     files.find(_.status.contains("CLOSED"))
 }
 
+case class IconikKeyframe(
+    id: String,
+    keyframeType: String,
+    status: Option[String],
+    width: Option[Int],
+    height: Option[Int],
+    url: Option[String]
+) {
+  val isUsable: Boolean = status.contains("CLOSED") && url.isDefined
+  val pixels: Long = width.getOrElse(0).toLong * height.getOrElse(0)
+}
+
+object IconikKeyframe {
+  implicit val reads: Reads[IconikKeyframe] = Reads { json =>
+    for {
+      id <- (json \ "id").validate[String]
+      keyframeType <- (json \ "type").validate[String]
+      status <- (json \ "status").validateOpt[String]
+      width <- (json \ "resolution" \ "width").validateOpt[Int]
+      height <- (json \ "resolution" \ "height").validateOpt[Int]
+      url <- (json \ "url").validateOpt[String]
+    } yield IconikKeyframe(id, keyframeType, status, width, height, url)
+  }
+}
+
 case class IconikAsset(
     id: String,
     title: String,
     files: List[IconikFile] = Nil,
-    metadata: Map[String, List[String]] = Map.empty
+    metadata: Map[String, List[String]] = Map.empty,
+    keyframes: List[IconikKeyframe] = Nil,
+    customPoster: Option[String] = None,
+    customKeyframe: Option[String] = None
 ) {
   def metadataValue(field: String): Option[String] =
     metadata.getOrElse(field, Nil).map(_.trim).find(_.nonEmpty)
+
+  // The keyframe to use as the thumbnail:
+  // 1. The asset's custom poster
+  // 2. The asset's custom keyframe
+  // 3. The asset's largest default keyframe with CLOSED status
+  def thumbnailKeyframe: Option[IconikKeyframe] = {
+    def customKeyframeWithId(id: Option[String]) =
+      id.flatMap(keyframeId =>
+        keyframes.find(k => k.id == keyframeId && k.isUsable)
+      )
+
+    customKeyframeWithId(customPoster)
+      .orElse(customKeyframeWithId(customKeyframe))
+      .orElse(
+        keyframes
+          .filter(k => k.keyframeType == "KEYFRAME" && k.isUsable)
+          .maxByOption(_.pixels)
+      )
+  }
 }
 
 object IconikAsset {
@@ -115,7 +162,20 @@ object IconikAsset {
             case _ => Nil
           })
         })
-    } yield IconikAsset(id, title, files, metadata)
+      keyframes <- (json \ "keyframes")
+        .validateOpt[List[IconikKeyframe]]
+        .map(_.getOrElse(Nil))
+      customPoster <- (json \ "custom_poster").validateOpt[String]
+      customKeyframe <- (json \ "custom_keyframe").validateOpt[String]
+    } yield IconikAsset(
+      id,
+      title,
+      files,
+      metadata,
+      keyframes,
+      customPoster,
+      customKeyframe
+    )
   }
 }
 
