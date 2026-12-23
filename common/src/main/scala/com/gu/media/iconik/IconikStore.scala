@@ -51,19 +51,6 @@ class IconikStore[E](
   ): Future[Either[E, List[IconikWorkingGroup]]] =
     workingGroupStore.listAsync()
 
-  def localDateTimeOption(
-      dateTimeStr: String
-  ): Option[LocalDateTime] =
-    try {
-      Some(LocalDateTime.parse(dateTimeStr))
-    } catch {
-      case e: Exception =>
-        log.error(
-          s"Error parsing date time string '$dateTimeStr': ${e.getMessage}"
-        )
-        None
-    }
-
   def upsertIconikData(
       request: IconikUpsertRequest,
       createdAtDateTimeOverride: Option[LocalDateTime] = None
