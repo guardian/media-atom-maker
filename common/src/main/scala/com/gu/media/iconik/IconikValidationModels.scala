@@ -265,7 +265,8 @@ case class IconikPublication(
     destinationName: String,
     publishedAt: String,
     status: String,
-    title: Option[String]
+    title: Option[String],
+    externalLink: Option[String] = None
 )
 
 object IconikPublication {
@@ -277,13 +278,15 @@ object IconikPublication {
       publishedAt <- (json \ "date_published_at").validate[String]
       status <- (json \ "publication_status").validate[String]
       title <- (json \ "title").validateOpt[String]
+      externalLink <- (json \ "external_link").validateOpt[String]
     } yield IconikPublication(
       id,
       destinationType,
       destinationName,
       publishedAt,
       status,
-      title
+      title,
+      externalLink
     )
   }
 

@@ -67,6 +67,7 @@ export type IconikPublication = {
   publishedAt: string;
   status: string;
   title?: string;
+  externalLink?: string;
 };
 
 export function getIconikPublications(atomId: string) {

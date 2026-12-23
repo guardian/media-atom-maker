@@ -1,6 +1,7 @@
 import moment from 'moment';
 import React from 'react';
 import { getIconikPublications } from '../../services/IconikApi';
+import Icon from '../Icon';
 import { useFetchIconikAssetData } from './useFetchIconikAssetData';
 
 const platformNames: Record<string, string> = {
@@ -59,8 +60,21 @@ export function IconikPublications({ atomId }: { atomId: string }) {
                   {moment(publication.publishedAt).format('D MMM YYYY, HH:mm')}
                 </td>
                 <td>
-                  {publication.status.charAt(0) +
-                    publication.status.slice(1).toLowerCase()}
+                  <span className="iconik-publication__status">
+                    {publication.status.charAt(0) +
+                      publication.status.slice(1).toLowerCase()}
+                    {publication.externalLink && (
+                      <a
+                        href={publication.externalLink}
+                        title="View post"
+                        aria-label="View post"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Icon icon="open_in_new" />
+                      </a>
+                    )}
+                  </span>
                 </td>
               </tr>
             ))}
