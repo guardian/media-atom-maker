@@ -41,7 +41,8 @@ import java.util.UUID.randomUUID
 import util.{
   AWSConfig,
   IconikFileUploader,
-  IconikSocialsIntegrationFeatureSwitch
+  IconikSocialsIntegrationFeatureSwitch,
+  IconikThumbnailUploader
 }
 import views.html.helper.CSRF
 
@@ -55,6 +56,7 @@ class IconikController(
     iconikPublicationClient: IconikPublicationClient,
     iconikCredentials: IconikCredentials,
     uploader: IconikFileUploader,
+    thumbnailUploader: IconikThumbnailUploader,
     val controllerComponents: ControllerComponents
 ) extends BaseController
     with UnpackedDataStores
@@ -234,7 +236,7 @@ class IconikController(
                   ServiceUnavailable(errorJson("No closed file to upload"))
                 )
               case Some(file) =>
-                uploadFile(atom, assetId, file, req.user.email)
+                uploadFile(atom, asset, file, req.user)
             }
           }
         }
@@ -275,10 +277,11 @@ class IconikController(
 
   private def uploadFile(
       atom: MediaAtom,
-      assetId: String,
+      asset: IconikAsset,
       file: IconikFile,
-      userEmail: String
-  ): Future[Result] =
+      user: PandaUser
+  ): Future[Result] = {
+    val assetId = asset.id
     stores.iconikAssetAtomStore.claimFileUpload(assetId, file.id) match {
       case Left(error) =>
         log.error(
@@ -293,15 +296,17 @@ class IconikController(
         )
         Future.successful(Ok(Json.obj("status" -> "file already uploaded")))
       case Right(true) =>
-        startUpload(atom, assetId, file, userEmail)
+        startUpload(atom, asset, file, user)
     }
+  }
 
   private def startUpload(
       atom: MediaAtom,
-      assetId: String,
+      asset: IconikAsset,
       file: IconikFile,
-      userEmail: String
+      user: PandaUser
   ): Future[Result] = {
+    val assetId = asset.id
     def release(): Unit =
       stores.iconikAssetAtomStore
         .releaseFileUpload(assetId, file.id)
@@ -313,11 +318,11 @@ class IconikController(
         )
 
     uploader
-      .start(atom, assetId, file, userEmail)
-      .map {
+      .start(atom, assetId, file, user.email)
+      .flatMap {
         case Left(error) =>
           release()
-          BadGateway(errorJson(error))
+          Future.successful(BadGateway(errorJson(error)))
 
         case Right(started) =>
           stores.iconikAssetAtomStore
@@ -328,15 +333,23 @@ class IconikController(
                 s"failed to record upload ${started.uploadId} for iconik asset $assetId: $error"
               )
             )
-          Accepted(
-            Json.obj(
-              "atomId" -> atom.id,
-              "uploadId" -> started.uploadId,
-              "version" -> started.version,
-              "filename" -> started.filename,
-              "size" -> started.size
+          // The video keeps copying in the background while the thumbnail is
+          // copied. A thumbnail failure is reported but doesn't fail the upload.
+          thumbnailUploader.start(atom, asset, user).map { thumbnail =>
+            Accepted(
+              Json.obj(
+                "atomId" -> atom.id,
+                "uploadId" -> started.uploadId,
+                "version" -> started.version,
+                "filename" -> started.filename,
+                "size" -> started.size,
+                "thumbnail" -> thumbnail.fold(
+                  error => Json.obj("uploaded" -> false, "error" -> error),
+                  _ => Json.obj("uploaded" -> true)
+                )
+              )
             )
-          )
+          }
       }
       .recover { case NonFatal(error) =>
         log.error(s"failed to start upload for iconik asset $assetId", error)
@@ -429,7 +442,8 @@ class IconikController(
               CreateAtomFromIconikAssetCommand(
                 asset.id,
                 mapping.atomId,
-                asset.title,
+                asset.metadataValue("zype_title").getOrElse(asset.title),
+                asset.metadataValue("zype_description"),
                 stores,
                 user
               ).process()

@@ -2,6 +2,8 @@ package controllers
 
 import com.gu.atom.data.{IDConflictError, IDNotFound, PreviewDynamoDataStoreV2}
 import com.gu.atom.publish.AtomPublisher
+import com.gu.contentatom.thrift.Atom
+import com.gu.media.util.MediaAtomImplicits._
 import com.gu.media.{MediaAtomMakerPermissionsProvider, TestHelpers}
 import com.gu.media.iconik.{
   IconikAsset,
@@ -24,6 +26,7 @@ import com.gu.pandomainauth.model.{
 import com.gu.pandomainauth.service.{CryptoConf, KeyPair}
 import com.typesafe.config.ConfigFactory
 import data.DataStores
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.{any, eq => eqTo}
 import org.mockito.MockitoSugar.{
   mock,
@@ -37,11 +40,18 @@ import org.scanamo.{DynamoReadError, MissingProperty}
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import play.api.Configuration
+import play.api.libs.json.Json
 import play.api.libs.ws.WSClient
 import play.api.mvc.ControllerComponents
 import play.api.test.{FakeRequest, Helpers}
 import play.api.test.Helpers._
-import util.{AWSConfig, IconikFileUploader, StartedIconikUpload}
+import com.gu.pandomainauth.model.{User => PandaUser}
+import util.{
+  AWSConfig,
+  IconikFileUploader,
+  IconikThumbnailUploader,
+  StartedIconikUpload
+}
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.KeyPairGenerator
@@ -72,6 +82,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
     val mappings = mock[IconikAssetAtomStore]
     val assetClient = mock[IconikAssetClient]
     val uploader = mock[IconikFileUploader]
+    val thumbnailUploader = mock[IconikThumbnailUploader]
     val credentials = IconikCredentials("test-app-id", "test-token")
     val settings = mock[PanDomainAuthSettingsRefresher]
     val keys = KeyPairGenerator.getInstance("RSA").generateKeyPair()
@@ -130,6 +141,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
       mock[IconikPublicationClient],
       credentials,
       uploader,
+      thumbnailUploader,
       components
     )
 
@@ -168,10 +180,13 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
     )
     when(f.mappings.recordUploadId(asset.id, file.id, "upload-1"))
       .thenReturn(Right(()))
+    when(f.thumbnailUploader.start(any[MediaAtom], eqTo(asset), any[PandaUser]))
+      .thenReturn(Future.successful(Right(())))
 
     val first = f.call
     status(first) shouldBe ACCEPTED
     (contentAsJson(first) \ "atomId").as[String] shouldBe mapping.atomId
+    (contentAsJson(first) \ "thumbnail" \ "uploaded").as[Boolean] shouldBe true
     status(f.call) shouldBe OK
     verify(f.mappings).recordUploadId(asset.id, file.id, "upload-1")
     verify(f.uploader).start(
@@ -180,6 +195,31 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
       eqTo(file),
       any[String]
     )(any[ExecutionContext])
+    verify(f.thumbnailUploader).start(
+      any[MediaAtom],
+      eqTo(asset),
+      any[PandaUser]
+    )
+  }
+
+  it should "report a thumbnail failure without failing the upload" in {
+    val f = new Fixture()
+    when(f.mappings.claimFileUpload(asset.id, file.id)).thenReturn(Right(true))
+    when(f.upload).thenReturn(
+      Future.successful(
+        Right(StartedIconikUpload("upload-1", 1L, file.name, file.size))
+      )
+    )
+    when(f.mappings.recordUploadId(asset.id, file.id, "upload-1"))
+      .thenReturn(Right(()))
+    when(f.thumbnailUploader.start(any[MediaAtom], eqTo(asset), any[PandaUser]))
+      .thenReturn(Future.successful(Left("HTTP 403")))
+
+    val result = f.call
+    status(result) shouldBe ACCEPTED
+    (contentAsJson(result) \ "uploadId").as[String] shouldBe "upload-1"
+    (contentAsJson(result) \ "thumbnail").get shouldBe
+      Json.obj("uploaded" -> false, "error" -> "HTTP 403")
   }
 
   it should "release the claim when starting the upload fails" in {
@@ -190,6 +230,7 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
 
     status(f.call) shouldBe BAD_GATEWAY
     verify(f.mappings).releaseFileUpload(asset.id, file.id)
+    verifyZeroInteractions(f.thumbnailUploader)
     verify(f.mappings, never).recordUploadId(
       any[String],
       any[String],
@@ -295,6 +336,51 @@ class IconikFileControllerTest extends AnyFlatSpec with Matchers {
     status(f.callAtom) shouldBe OK
     verify(f.preview).createAtom(any())
     verify(f.assetClient).setAssetAtomUrl(asset.id, atomUrl, f.credentials)
+  }
+
+  it should "create the atom with the zype title and description of the asset" in {
+    val f = new Fixture()
+    val withMetadata = asset.copy(metadata =
+      Map(
+        "zype_title" -> List("Zype title"),
+        "zype_description" -> List("Zype description")
+      )
+    )
+    when(f.assetClient.getAsset(asset.id, f.credentials))
+      .thenReturn(Future.successful(Right(Some(withMetadata))))
+    when(f.mappings.getOrClaim(eqTo(asset.id), any[String]))
+      .thenReturn(Right(mapping))
+    when(f.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
+    when(f.preview.createAtom(any())).thenReturn(Right(atom.asThrift))
+    when(f.previewPublisher.publishAtomEvent(any())).thenReturn(Success(()))
+    when(f.assetClient.setAssetAtomUrl(eqTo(asset.id), any[String], any()))
+      .thenReturn(Future.successful(Right(())))
+
+    status(f.callAtom) shouldBe OK
+
+    val created = ArgumentCaptor.forClass(classOf[Atom])
+    verify(f.preview).createAtom(created.capture())
+    val media = created.getValue.tdata
+    media.title shouldBe "Zype title"
+    media.description shouldBe Some("Zype description")
+  }
+
+  it should "fall back to the asset title when it has no zype metadata" in {
+    val f = new Fixture()
+    when(f.mappings.getOrClaim(eqTo(asset.id), any[String]))
+      .thenReturn(Right(mapping))
+    when(f.preview.getAtom(mapping.atomId)).thenReturn(Left(IDNotFound))
+    when(f.preview.createAtom(any())).thenReturn(Right(atom.asThrift))
+    when(f.previewPublisher.publishAtomEvent(any())).thenReturn(Success(()))
+    when(f.assetClient.setAssetAtomUrl(eqTo(asset.id), any[String], any()))
+      .thenReturn(Future.successful(Right(())))
+
+    status(f.callAtom) shouldBe OK
+
+    val created = ArgumentCaptor.forClass(classOf[Atom])
+    verify(f.preview).createAtom(created.capture())
+    created.getValue.tdata.title shouldBe asset.title
+    created.getValue.tdata.description shouldBe None
   }
 
   it should "return an error and retry the Iconik update for an existing atom" in {
