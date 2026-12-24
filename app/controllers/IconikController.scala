@@ -1,9 +1,11 @@
 package controllers
 
 import com.gu.atom.data.IDNotFound
+import java.time.Instant
 import com.gu.media.logging.Logging
 import com.gu.media.iconik.{
   IconikAsset,
+  IconikTimestamp,
   IconikAssetAtom,
   IconikAssetClient,
   IconikCredentials,
@@ -236,7 +238,12 @@ class IconikController(
                   ServiceUnavailable(errorJson("No closed file to upload"))
                 )
               case Some(file) =>
-                uploadFile(atom, asset, file, req.user)
+                val publishedAt = req.body.asJson
+                  .flatMap(json => (json \ "date_created").asOpt[String])
+                  .flatMap(IconikTimestamp.parse)
+                  // Fall back to current time if date_created is missing
+                  .getOrElse(Instant.now())
+                uploadFile(atom, asset, file, publishedAt, req.user)
             }
           }
         }
@@ -279,6 +286,7 @@ class IconikController(
       atom: MediaAtom,
       asset: IconikAsset,
       file: IconikFile,
+      publishedAt: Instant,
       user: PandaUser
   ): Future[Result] = {
     val assetId = asset.id
@@ -296,7 +304,7 @@ class IconikController(
         )
         Future.successful(Ok(Json.obj("status" -> "file already uploaded")))
       case Right(true) =>
-        startUpload(atom, asset, file, user)
+        startUpload(atom, asset, file, publishedAt, user)
     }
   }
 
@@ -304,6 +312,7 @@ class IconikController(
       atom: MediaAtom,
       asset: IconikAsset,
       file: IconikFile,
+      publishedAt: Instant,
       user: PandaUser
   ): Future[Result] = {
     val assetId = asset.id
@@ -333,6 +342,17 @@ class IconikController(
                 s"failed to record upload ${started.uploadId} for iconik asset $assetId: $error"
               )
             )
+          val iconikVersion = asset.versionPublishedAt(publishedAt)
+          iconikVersion.foreach { iconikVersion =>
+            stores.iconikAssetAtomStore
+              .recordVersion(assetId, started.version, iconikVersion.id)
+              .left
+              .foreach(error =>
+                log.warn(
+                  s"failed to record iconik version ${iconikVersion.id} as atom version ${started.version} for asset $assetId: $error"
+                )
+              )
+          }
           // The video keeps copying in the background while the thumbnail is
           // copied. A thumbnail failure is reported but doesn't fail the upload.
           thumbnailUploader.start(atom, asset, user).map { thumbnail =>
@@ -343,6 +363,8 @@ class IconikController(
                 "version" -> started.version,
                 "filename" -> started.filename,
                 "size" -> started.size,
+                "publishedAt" -> publishedAt.toString,
+                "iconikVersionId" -> iconikVersion.map(_.id),
                 "thumbnail" -> thumbnail.fold(
                   error => Json.obj("uploaded" -> false, "error" -> error),
                   _ => Json.obj("uploaded" -> true)

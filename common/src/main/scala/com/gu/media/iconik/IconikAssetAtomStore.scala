@@ -8,20 +8,39 @@ import org.scanamo.{
   DynamoFormat,
   DynamoReadError,
   ScanamoError,
+  TypeCoercionError,
   Table
 }
 
 import java.time.Instant
+import scala.util.Try
 
 case class IconikAssetAtom(
     assetId: String,
     atomId: String,
     createdAt: String,
     uploadedFileId: Option[String] = None,
-    uploadId: Option[String] = None
-)
+    uploadId: Option[String] = None,
+    // MAM atom version -> Iconik asset version ID
+    versions: Map[Int, String] = Map.empty
+) {
+  def atomVersionOf(iconikVersionId: String): Option[Int] =
+    versions.collectFirst {
+      case (atomVersion, id) if id == iconikVersionId => atomVersion
+    }
+}
 
 object IconikAssetAtom {
+  // DynamoDB map keys must be strings, atom versions are numbers, so here
+  // we convert them to and from strings
+  implicit val versionsFormat: DynamoFormat[Map[Int, String]] =
+    DynamoFormat.xmap[Map[Int, String], Map[String, String]](
+      versions =>
+        Try(versions.map { case (k, v) => k.toInt -> v }).toEither.left
+          .map(TypeCoercionError(_)),
+      _.map { case (k, v) => k.toString -> v }
+    )
+
   implicit def dynamoFormat: DynamoFormat[IconikAssetAtom] =
     deriveDynamoFormat
 }
@@ -110,6 +129,40 @@ class IconikAssetAtomStore(aws: DynamoAccess, tableName: String) {
           .update("assetId" === assetId, set("uploadId", uploadId))
       )
       .map(_ => ())
+
+  def recordVersion(
+      assetId: String,
+      atomVersion: Long,
+      iconikVersionId: String
+  ): Either[ScanamoError, Unit] = {
+    val key = "assetId" === assetId
+    val addToMap = aws.scanamo.exec(
+      table
+        .when(attributeExists("versions"))
+        .update(
+          key,
+          set("versions" \ atomVersion.toString, iconikVersionId)
+        )
+    )
+    addToMap match {
+      // Rows created before the map existed have no versions attribute yet
+      case Left(ConditionNotMet(_)) =>
+        aws.scanamo
+          .exec(
+            table
+              .when(attributeExists("assetId"))
+              .update(
+                key,
+                set(
+                  "versions",
+                  Map(atomVersion.toString -> iconikVersionId)
+                )
+              )
+          )
+          .map(_ => ())
+      case other => other.map(_ => ())
+    }
+  }
 
   /** Undoes [[claimFileUpload]] so a retried webhook can try again. */
   def releaseFileUpload(

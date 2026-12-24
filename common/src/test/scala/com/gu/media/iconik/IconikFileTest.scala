@@ -75,4 +75,20 @@ class IconikFileTest extends AnyFunSuite with Matchers {
     asset(Some("missing"), Some("not-closed")).thumbnailKeyframe
       .map(_.id) shouldBe Some("large")
   }
+
+  test("picks the latest version created before the publish time") {
+    import java.time.Instant
+    val versions = List(
+      IconikAssetVersion("v1", Instant.parse("2026-12-21T10:00:00Z")),
+      IconikAssetVersion("v3", Instant.parse("2026-12-23T10:00:00Z")),
+      IconikAssetVersion("v2", Instant.parse("2026-12-22T10:00:00Z"))
+    )
+    val iconikAsset = IconikAsset("a", "Asset", versions = versions)
+
+    iconikAsset
+      .versionPublishedAt(Instant.parse("2026-12-22T12:00:00Z"))
+      .map(_.id) shouldBe Some("v2")
+    iconikAsset
+      .versionPublishedAt(Instant.parse("2026-12-20T00:00:00Z")) shouldBe None
+  }
 }
