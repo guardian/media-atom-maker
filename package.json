@@ -64,6 +64,7 @@
     "lodash": "4.18.1",
     "prettier": "3.9.6",
     "ts-jest": "^29.4.6",
+    "type-fest": "^6.0.3",
     "typescript": "5.9.3",
     "vite-plugin-svgr": "^5.2.0",
     "xhr2": "^0.1.4"
