@@ -44,6 +44,7 @@ val enumeratumVersion = "1.5.15"
 
 lazy val jacksonVersion = "2.21.7"
 lazy val jacksonAnnotationsVersion = "2.21"
+lazy val jjwtVersion = "0.13.0"
 
 lazy val commonSettings = Seq(
   ThisBuild / scalaVersion := "2.13.18",
@@ -55,7 +56,7 @@ lazy val commonSettings = Seq(
   // https://github.com/sbt/sbt/issues/2405
   Global / onLoad := (Global / onLoad).value andThen (Command
     .process("project root", _)),
-  dependencyOverrides ++= jacksonOverrides :+ ("org.typelevel" %% "jawn-parser" % "[1.7.0,)")
+  dependencyOverrides ++= jacksonOverrides ++ jjwtOverrides :+ ("org.typelevel" %% "jawn-parser" % "[1.7.0,)")
 )
 
 val jacksonOverrides = Seq(
@@ -67,6 +68,12 @@ val jacksonOverrides = Seq(
   "com.fasterxml.jackson.module" % "jackson-module-parameter-names",
   "com.fasterxml.jackson.module" %% "jackson-module-scala"
 ).map(_ % jacksonVersion) :+ "com.fasterxml.jackson.core" % "jackson-annotations" % jacksonAnnotationsVersion
+
+val jjwtOverrides = Seq(
+  "io.jsonwebtoken" % "jjwt-api",
+  "io.jsonwebtoken" % "jjwt-impl",
+  "io.jsonwebtoken" % "jjwt-jackson"
+).map(_ % jjwtVersion)
 
 lazy val common = (project in file("common"))
   .settings(
@@ -126,7 +133,6 @@ lazy val common = (project in file("common"))
       "org.jsoup" % "jsoup" % jsoupVersion,
       "com.beachape" %% "enumeratum" % enumeratumVersion,
       "net.logstash.logback" % "logstash-logback-encoder" % "6.6",
-      // A transient dependency added to evict vulnerable versions
       "at.yawk.lz4" % "lz4-java" % "1.11.4"
     )
   )
