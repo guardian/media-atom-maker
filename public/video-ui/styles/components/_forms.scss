@@ -632,3 +632,25 @@ progress::-moz-progress-bar {
 .stand-tag-table-container {
   border: 1px solid #dcdcdc;
 }
+
+.related-content {
+  &__item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 5px;
+  }
+
+  &__url {
+    flex: 2;
+  }
+
+  &__title {
+    flex: 1;
+  }
+
+  &__list {
+    margin: 0;
+    padding-left: 16px;
+  }
+}

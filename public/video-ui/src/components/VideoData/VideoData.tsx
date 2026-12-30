@@ -7,6 +7,9 @@ import SelectBox from '../FormFields/SelectBox';
 import DatePicker from '../FormFields/DatePicker';
 import TagPicker from '../FormFields/TagPicker';
 import StandTagPicker from '../FormFields/StandTagPicker';
+import RelatedContentInput, {
+  validateRelatedContent
+} from '../FormFields/RelatedContentInput';
 import {
   isTagAllowed,
   supportedTagFilters
@@ -203,6 +206,14 @@ export default class VideoData extends React.Component<Props> {
             <TagPicker disableTextInput />
           </ManagedField>
         )}
+        {/* @ts-expect-error TS(2769): No overload matches this call. */}
+        <ManagedField
+          fieldLocation="relatedContent"
+          name="Related content"
+          customValidation={validateRelatedContent}
+        >
+          <RelatedContentInput />
+        </ManagedField>
         {/* @ts-expect-error TS(2769): No overload matches this call. */}
         <ManagedField fieldLocation="source" name="Video Source">
           {/* @ts-expect-error TS(2769): No overload matches this call. */}

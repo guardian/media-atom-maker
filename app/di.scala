@@ -27,6 +27,7 @@ import play.api.{
   ApplicationLoader,
   BuiltInComponentsFromContext,
   Configuration,
+  Logger,
   LoggerConfigurator,
   Mode,
   OptionalSourceMapper
@@ -43,7 +44,7 @@ import java.io.FileInputStream
 import java.net.http.HttpClient
 import java.time.Duration
 import scala.concurrent.Future
-import scala.util.{Failure, Success}
+import scala.util.{Failure, Success, Try}
 
 class MediaAtomMakerLoader extends ApplicationLoader {
   override def load(context: Context): Application = new MediaAtomMaker(
@@ -149,7 +150,20 @@ class MediaAtomMaker(context: Context)
   private val capi = new Capi(config)
 
   private val stores = new DataStores(aws, capi)
-  private val iconikCredentials = {
+  private val iconikCredentials = Try(loadIconikCredentials()) match {
+    case Success(credentials) => credentials
+    // Developer Janus roles may not be able to read the Iconik secret; don't
+    // block the whole app from booting locally. Iconik calls will fail instead.
+    case Failure(error) if aws.isDev =>
+      Logger(getClass).warn(
+        "Could not load Iconik credentials in DEV; Iconik API calls will fail",
+        error
+      )
+      IconikCredentials(appId = "", token = "")
+    case Failure(error) => throw error
+  }
+
+  private def loadIconikCredentials(): IconikCredentials = {
     val secretArn = aws
       .getString("aws.secretsmanager.iconikCredentials")
       .getOrElse(

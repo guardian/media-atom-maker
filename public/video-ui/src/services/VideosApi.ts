@@ -82,6 +82,11 @@ export type Image = {
   source?: string;
 };
 
+export type RelatedContent = {
+  url: string;
+  title?: string;
+};
+
 export type Video = {
   id: string;
   type?: string;
@@ -118,6 +123,7 @@ export type Video = {
   composerCommentsEnabled?: boolean;
   optimisedForWeb?: boolean;
   suppressRelatedContent?: boolean;
+  relatedContent?: RelatedContent[];
   videoPlayerFormat?: VideoPlayerFormat;
   platform?: Platform;
   publishSettings?: {
